@@ -33,22 +33,16 @@ object WatermarkProcessor {
             ?: throw IllegalStateException("Gagal membaca file foto sementara")
 
         val rotatedBitmap = rotateBitmapIfRequired(rawBitmap, tempPhotoFile.absolutePath)
-        if (rotatedBitmap !== rawBitmap) {
-            rawBitmap.recycle()
-        }
+        if (rotatedBitmap !== rawBitmap) rawBitmap.recycle()
 
-        // Resize agar ukuran file tetap ringan & tajam (max sisi terpanjang 1600px)
         val scaledBitmap = scaleBitmapMax(rotatedBitmap, 1600)
-        if (scaledBitmap !== rotatedBitmap) {
-            rotatedBitmap.recycle()
-        }
+        if (scaledBitmap !== rotatedBitmap) rotatedBitmap.recycle()
 
         val mutableBitmap = scaledBitmap.copy(Bitmap.Config.ARGB_8888, true)
         scaledBitmap.recycle()
 
-        drawQcWatermark(mutableBitmap, data)
+        drawQcWatermark(context, mutableBitmap, data)
 
-        // Simpan ke direktori privat aplikasi per proyek & grup
         val baseDir = context.getExternalFilesDir(Environment.DIRECTORY_PICTURES) ?: context.filesDir
         val targetDir = File(baseDir, "CamQC/P${projectId}/G${groupId}")
         if (!targetDir.exists()) targetDir.mkdirs()
@@ -65,10 +59,14 @@ object WatermarkProcessor {
         return outFile
     }
 
-    private fun drawQcWatermark(bitmap: Bitmap, data: WatermarkData) {
+    private fun drawQcWatermark(context: Context, bitmap: Bitmap, data: WatermarkData) {
         val canvas = Canvas(bitmap)
         val width = bitmap.width.toFloat()
         val height = bitmap.height.toFloat()
+
+        val showProject = PrefsManager.getShowProject(context)
+        val showGps = PrefsManager.getShowGps(context)
+        val position = PrefsManager.getWatermarkPosition(context)
 
         val dateStr = SimpleDateFormat("dd/MM/yyyy HH:mm", Locale("id", "ID")).format(Date(data.timestamp))
         val gpsStr = if (data.latitude != null && data.longitude != null) {
@@ -77,12 +75,13 @@ object WatermarkProcessor {
             "GPS Offline"
         }
 
-        val lines = listOf(
-            data.projectName.uppercase(Locale.getDefault()),
-            "[${data.division}] ${data.itemName}",
-            "Lokasi/As: ${data.asLocation.ifBlank { "-" }}  |  Status: ${data.status}",
-            "$dateStr  |  $gpsStr"
-        )
+        val lines = mutableListOf<String>()
+        if (showProject) {
+            lines.add(data.projectName.uppercase(Locale.getDefault()))
+        }
+        lines.add("[${data.division}] ${data.itemName}")
+        lines.add("Lokasi/As: ${data.asLocation.ifBlank { "-" }}  |  Status: ${data.status}")
+        lines.add(if (showGps) "$dateStr  |  $gpsStr" else dateStr)
 
         val baseTextSize = (width * 0.026f).coerceIn(20f, 44f)
         val titlePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
@@ -105,25 +104,29 @@ object WatermarkProcessor {
 
         var maxLineWidth = 0f
         lines.forEachIndexed { idx, line ->
-            val p = if (idx == 0) titlePaint else bodyPaint
+            val p = if (idx == 0 && showProject) titlePaint else bodyPaint
             maxLineWidth = maxOf(maxLineWidth, p.measureText(line))
         }
 
         val boxWidth = (maxLineWidth + paddingH * 2).coerceAtMost(width - margin * 2)
         val boxHeight = (lines.size * lineSpacing) + paddingV * 1.6f
 
-        val left = margin
-        val bottom = height - margin
-        val top = bottom - boxHeight
+        val left = when (position) {
+            WatermarkPosition.BOTTOM_LEFT, WatermarkPosition.TOP_LEFT -> margin
+            WatermarkPosition.BOTTOM_RIGHT, WatermarkPosition.TOP_RIGHT -> width - margin - boxWidth
+        }
+        val top = when (position) {
+            WatermarkPosition.TOP_LEFT, WatermarkPosition.TOP_RIGHT -> margin
+            WatermarkPosition.BOTTOM_LEFT, WatermarkPosition.BOTTOM_RIGHT -> height - margin - boxHeight
+        }
         val right = left + boxWidth
+        val bottom = top + boxHeight
 
-        // Background semi-transparan dengan aksen garis teal di kiri
         val bgPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             color = Color.argb(175, 15, 23, 42)
             style = Paint.Style.FILL
         }
-        val rect = RectF(left, top, right, bottom)
-        canvas.drawRoundRect(rect, 14f, 14f, bgPaint)
+        canvas.drawRoundRect(RectF(left, top, right, bottom), 14f, 14f, bgPaint)
 
         val accentPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             color = Color.parseColor("#71C9CE")
@@ -133,7 +136,7 @@ object WatermarkProcessor {
 
         var y = top + paddingV + baseTextSize
         lines.forEachIndexed { idx, line ->
-            val p = if (idx == 0) titlePaint else bodyPaint
+            val p = if (idx == 0 && showProject) titlePaint else bodyPaint
             canvas.drawText(line, left + paddingH + 6f, y, p)
             y += lineSpacing
         }

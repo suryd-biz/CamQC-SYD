@@ -31,6 +31,7 @@ fun HomeScreen(
     dao: QcDao,
     isDarkMode: Boolean,
     onToggleTheme: () -> Unit,
+    onOpenSettings: () -> Unit,
     onOpenProject: (Long) -> Unit,
     onExitApp: () -> Unit
 ) {
@@ -79,6 +80,12 @@ fun HomeScreen(
                             contentDescription = "Ganti Tema"
                         )
                     }
+                    IconButton(onClick = onOpenSettings) {
+                        Icon(
+                            imageVector = Icons.Default.Settings,
+                            contentDescription = "Pengaturan"
+                        )
+                    }
                 },
                 colors = TopAppBarDefaults.topAppBarColors(containerColor = Color.Transparent)
             )
@@ -114,11 +121,7 @@ fun HomeScreen(
                         tint = MaterialTheme.colorScheme.primary.copy(alpha = 0.7f)
                     )
                     Spacer(modifier = Modifier.height(12.dp))
-                    Text(
-                        "Belum Ada Proyek",
-                        fontWeight = FontWeight.Bold,
-                        fontSize = 18.sp
-                    )
+                    Text("Belum Ada Proyek", fontWeight = FontWeight.Bold, fontSize = 18.sp)
                     Spacer(modifier = Modifier.height(6.dp))
                     Text(
                         "Tekan tombol 'Proyek Baru' untuk mulai mengelompokkan foto inspeksi QC.",
@@ -156,14 +159,10 @@ fun HomeScreen(
                                 )
                                 Spacer(modifier = Modifier.width(14.dp))
                                 Column(modifier = Modifier.weight(1f)) {
-                                    Text(
-                                        text = project.name,
-                                        fontWeight = FontWeight.Bold,
-                                        fontSize = 16.sp
-                                    )
+                                    Text(project.name, fontWeight = FontWeight.Bold, fontSize = 16.sp)
                                     if (project.location.isNotBlank()) {
                                         Text(
-                                            text = project.location,
+                                            project.location,
                                             fontSize = 13.sp,
                                             color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.7f)
                                         )
@@ -212,18 +211,14 @@ fun HomeScreen(
                 }
             },
             confirmButton = {
-                Button(
-                    onClick = {
-                        if (name.isNotBlank()) {
-                            scope.launch {
-                                dao.insertProject(
-                                    ProjectEntity(name = name.trim(), location = location.trim())
-                                )
-                            }
-                            showAddDialog = false
+                Button(onClick = {
+                    if (name.isNotBlank()) {
+                        scope.launch {
+                            dao.insertProject(ProjectEntity(name = name.trim(), location = location.trim()))
                         }
+                        showAddDialog = false
                     }
-                ) { Text("Simpan") }
+                }) { Text("Simpan") }
             },
             dismissButton = {
                 TextButton(onClick = { showAddDialog = false }) { Text("Batal") }

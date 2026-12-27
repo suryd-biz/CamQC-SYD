@@ -15,9 +15,12 @@ import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
 import com.syd.camqc.data.local.AppDatabase
 import com.syd.camqc.ui.camera.CameraScreen
+import com.syd.camqc.ui.export.ExportReportScreen
 import com.syd.camqc.ui.gallery.GalleryScreen
 import com.syd.camqc.ui.home.GroupListScreen
 import com.syd.camqc.ui.home.HomeScreen
+import com.syd.camqc.ui.settings.SettingsScreen
+import com.syd.camqc.utils.PrefsManager
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -25,7 +28,7 @@ class MainActivity : ComponentActivity() {
         val dao = AppDatabase.getInstance(applicationContext).qcDao()
 
         setContent {
-            var isDarkMode by remember { mutableStateOf(false) }
+            var isDarkMode by remember { mutableStateOf(PrefsManager.isDarkMode(applicationContext)) }
 
             val colorScheme = if (isDarkMode) {
                 darkColorScheme(
@@ -57,11 +60,22 @@ class MainActivity : ComponentActivity() {
                         HomeScreen(
                             dao = dao,
                             isDarkMode = isDarkMode,
-                            onToggleTheme = { isDarkMode = !isDarkMode },
+                            onToggleTheme = {
+                                isDarkMode = !isDarkMode
+                                PrefsManager.setDarkMode(applicationContext, isDarkMode)
+                            },
+                            onOpenSettings = { navController.navigate("settings") },
                             onOpenProject = { projectId ->
                                 navController.navigate("groups/$projectId")
                             },
                             onExitApp = { finish() }
+                        )
+                    }
+
+                    composable("settings") {
+                        SettingsScreen(
+                            isDarkMode = isDarkMode,
+                            onBack = { navController.popBackStack() }
                         )
                     }
 
@@ -90,7 +104,8 @@ class MainActivity : ComponentActivity() {
                             groupId = groupId,
                             isDarkMode = isDarkMode,
                             onBack = { navController.popBackStack() },
-                            onOpenCamera = { id -> navController.navigate("camera/$id") }
+                            onOpenCamera = { id -> navController.navigate("camera/$id") },
+                            onOpenExport = { id -> navController.navigate("export/$id") }
                         )
                     }
 
@@ -102,6 +117,19 @@ class MainActivity : ComponentActivity() {
                         CameraScreen(
                             dao = dao,
                             groupId = groupId,
+                            onBack = { navController.popBackStack() }
+                        )
+                    }
+
+                    composable(
+                        route = "export/{groupId}",
+                        arguments = listOf(navArgument("groupId") { type = NavType.LongType })
+                    ) { backStackEntry ->
+                        val groupId = backStackEntry.arguments?.getLong("groupId") ?: return@composable
+                        ExportReportScreen(
+                            dao = dao,
+                            groupId = groupId,
+                            isDarkMode = isDarkMode,
                             onBack = { navController.popBackStack() }
                         )
                     }

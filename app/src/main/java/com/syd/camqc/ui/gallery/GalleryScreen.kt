@@ -37,7 +37,8 @@ fun GalleryScreen(
     groupId: Long,
     isDarkMode: Boolean,
     onBack: () -> Unit,
-    onOpenCamera: (Long) -> Unit
+    onOpenCamera: (Long) -> Unit,
+    onOpenExport: (Long) -> Unit
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -75,10 +76,20 @@ fun GalleryScreen(
                     }
                 },
                 actions = {
-                    IconButton(onClick = {
-                        Toast.makeText(context, "Generator PDF A4 akan hadir di Fase 3!", Toast.LENGTH_SHORT).show()
-                    }) {
-                        Icon(Icons.Default.PictureAsPdf, contentDescription = "Export PDF")
+                    FilledTonalButton(
+                        onClick = {
+                            if (photos.isEmpty()) {
+                                Toast.makeText(context, "Belum ada foto untuk di-export", Toast.LENGTH_SHORT).show()
+                            } else {
+                                onOpenExport(groupId)
+                            }
+                        },
+                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp),
+                        modifier = Modifier.padding(end = 8.dp)
+                    ) {
+                        Icon(Icons.Default.Description, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(modifier = Modifier.width(4.dp))
+                        Text("Export", fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
                     }
                 },
                 colors = TopAppBarDefaults.topAppBarColors(containerColor = Color.Transparent)
@@ -186,7 +197,7 @@ fun GalleryScreen(
                     OutlinedTextField(
                         value = noteText,
                         onValueChange = { noteText = it },
-                        label = { Text("Catatan Inspeksi (untuk Caption PDF)") },
+                        label = { Text("Catatan Inspeksi (Caption PDF/Excel)") },
                         placeholder = { Text("Misal: 12D16 sesuai DED, lolos") },
                         modifier = Modifier.fillMaxWidth()
                     )
