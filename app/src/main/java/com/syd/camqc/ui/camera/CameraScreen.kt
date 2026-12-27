@@ -356,7 +356,7 @@ fun CameraScreen(
 }
 
 private fun incrementLabelNumber(label: String): String {
-    val regex = Regex("(\d+)$")
+    val regex = Regex("(\\d+)$")
     val match = regex.find(label)
     return if (match != null) {
         val num = match.value.toIntOrNull() ?: 0
