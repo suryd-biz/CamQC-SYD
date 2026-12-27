@@ -115,8 +115,7 @@ fun GroupListScreen(
             if (filteredGroups.isEmpty()) {
                 Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                     Text(
-                        "Belum ada item pekerjaan.
-Klik '+ Item Pekerjaan' untuk mulai.",
+                        "Belum ada item pekerjaan.\nKlik '+ Item Pekerjaan' untuk mulai.",
                         color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.7f)
                     )
                 }
