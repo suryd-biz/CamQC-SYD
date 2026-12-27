@@ -267,7 +267,7 @@ fun GalleryScreen(
                     OutlinedTextField(
                         value = asText,
                         onValueChange = { asText = it },
-                        label = { Text("Lokasi / As (Opsional)") },
+                        label = { Text("Lokasi (Opsional)") },
                         singleLine = true,
                         colors = appleOutlinedFieldColors(),
                         shape = AppleShapes.Medium,

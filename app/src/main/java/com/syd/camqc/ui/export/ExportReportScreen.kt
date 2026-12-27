@@ -91,6 +91,7 @@ fun ExportReportScreen(
 
     var includeSignature by remember { mutableStateOf(PrefsManager.getIncludeSignature(context)) }
     var includeFooterWatermark by remember { mutableStateOf(PrefsManager.getIncludeFooterWatermark(context)) }
+    var customFooterText by remember { mutableStateOf(PrefsManager.getCustomFooterText(context)) }
     var qcName by remember { mutableStateOf(PrefsManager.getQcName(context)) }
     var mkName by remember { mutableStateOf(PrefsManager.getMkName(context)) }
 
@@ -142,6 +143,7 @@ fun ExportReportScreen(
     fun buildConfig(): ReportConfig {
         PrefsManager.setIncludeSignature(context, includeSignature)
         PrefsManager.setIncludeFooterWatermark(context, includeFooterWatermark)
+        PrefsManager.setCustomFooterText(context, customFooterText.trim())
         PrefsManager.setQcName(context, qcName.trim())
         PrefsManager.setMkName(context, mkName.trim())
         return ReportConfig(
@@ -161,7 +163,8 @@ fun ExportReportScreen(
             logoConsultantPath = PrefsManager.getLogoConsultantPath(context),
             logoContractorPath = PrefsManager.getLogoContractorPath(context),
             includeSignature = includeSignature,
-            includeFooterWatermark = includeFooterWatermark
+            includeFooterWatermark = includeFooterWatermark,
+            customFooterText = customFooterText.trim()
         )
     }
 
@@ -511,7 +514,7 @@ fun ExportReportScreen(
 
                     Text("Kompresi Ukuran PDF", style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurface)
                     Text(
-                        "Menekan ukuran file dari ~9 MB menjadi ~1–2 MB tanpa membuat foto pecah.",
+                        "Perkecil ukuran file tanpa membuat foto pecah",
                         style = MaterialTheme.typography.labelMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -606,10 +609,23 @@ fun ExportReportScreen(
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Column(modifier = Modifier.weight(1f).padding(end = 8.dp)) {
-                            Text("Footer 'Dicetak otomatis...'", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurface)
-                            Text("Aktifkan hanya jika diperlukan", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            Text("Footer Custom", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurface)
+                            Text("Tampilkan teks khusus di bagian bawah halaman", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
                         Switch(checked = includeFooterWatermark, onCheckedChange = { includeFooterWatermark = it })
+                    }
+
+                    if (includeFooterWatermark) {
+                        OutlinedTextField(
+                            value = customFooterText,
+                            onValueChange = { customFooterText = it },
+                            label = { Text("Teks Footer") },
+                            placeholder = { Text("Misal: Dokumen QC - PT Nindya Karya") },
+                            singleLine = true,
+                            colors = appleOutlinedFieldColors(),
+                            shape = AppleShapes.Medium,
+                            modifier = Modifier.fillMaxWidth()
+                        )
                     }
                 }
             }
@@ -972,7 +988,7 @@ private fun PhotoPickerFullScreenOverlay(
             OutlinedTextField(
                 value = searchQuery,
                 onValueChange = { searchQuery = it },
-                placeholder = { Text("Cari As/Lokasi atau Catatan...", maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                placeholder = { Text("Cari Lokasi atau Catatan...", maxLines = 1, overflow = TextOverflow.Ellipsis) },
                 leadingIcon = { Icon(Icons.Default.Search, contentDescription = null) },
                 singleLine = true,
                 colors = appleOutlinedFieldColors(),

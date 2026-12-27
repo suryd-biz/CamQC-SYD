@@ -27,9 +27,9 @@ enum class PhotoOrientationMode(val label: String) {
 }
 
 enum class PdfCompressionMode(val label: String, val maxPhotoPx: Int) {
-    RINGAN("Ringan / WA (Kecil)", 420),
+    TINGGI("Tinggi (Cetak)", 760),
     SEIMBANG("Seimbang (Rekomendasi)", 560),
-    TINGGI("Tinggi (Cetak)", 760)
+    RINGAN("Ringan / WA (Kecil)", 420)
 }
 
 data class ReportConfig(
@@ -49,7 +49,8 @@ data class ReportConfig(
     val logoConsultantPath: String? = null,
     val logoContractorPath: String? = null,
     val includeSignature: Boolean = false,
-    val includeFooterWatermark: Boolean = false
+    val includeFooterWatermark: Boolean = false,
+    val customFooterText: String = "Dicetak otomatis via CamQC"
 )
 
 object PdfReportGenerator {
@@ -164,7 +165,7 @@ object PdfReportGenerator {
                 )
             }
 
-            drawFooter(canvas, pageIndex + 1, totalPages, contentWidth, config.includeFooterWatermark)
+            drawFooter(canvas, pageIndex + 1, totalPages, contentWidth, config.includeFooterWatermark, config.customFooterText)
             document.finishPage(page)
         }
 
@@ -675,7 +676,8 @@ object PdfReportGenerator {
         pageNum: Int,
         totalPages: Int,
         contentWidth: Float,
-        includeWatermark: Boolean
+        includeWatermark: Boolean,
+        customFooterText: String
     ) {
         val footerPaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
             color = Color.parseColor("#6E6E73")
@@ -683,8 +685,8 @@ object PdfReportGenerator {
         }
         val rightPaint = TextPaint(footerPaint).apply { textAlign = Paint.Align.RIGHT }
         val y = PAGE_HEIGHT - 12f
-        if (includeWatermark) {
-            canvas.drawText("Dicetak otomatis via CamQC", MARGIN_H, y, footerPaint)
+        if (includeWatermark && customFooterText.isNotBlank()) {
+            canvas.drawText(customFooterText.take(80), MARGIN_H, y, footerPaint)
         }
         canvas.drawText("Halaman $pageNum dari $totalPages", MARGIN_H + contentWidth, y, rightPaint)
     }

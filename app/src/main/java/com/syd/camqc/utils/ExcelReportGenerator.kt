@@ -237,7 +237,8 @@ object ExcelReportGenerator {
             merges = merges,
             images = images,
             isLandscape = false,
-            includeFooterWatermark = config.includeFooterWatermark
+            includeFooterWatermark = config.includeFooterWatermark,
+            customFooterText = config.customFooterText
         )
     }
 
@@ -330,7 +331,7 @@ object ExcelReportGenerator {
         rowsSb.append("""    <row r="$curRow" ht="24" customHeight="1">
       ${inlineCell("A$curRow", "No", 4)}
       ${inlineCell("B$curRow", "Tanggal", 4)}
-      ${inlineCell("C$curRow", "Lokasi / As", 4)}
+      ${inlineCell("C$curRow", "Lokasi", 4)}
       ${inlineCell("D$curRow", "Uraian Temuan / Catatan", 4)}
       ${inlineCell("E$curRow", "Foto Sebelum (Before)", 4)}
       ${inlineCell("F$curRow", "Foto Sesudah (After)", 4)}
@@ -432,7 +433,8 @@ object ExcelReportGenerator {
             merges = merges,
             images = images,
             isLandscape = true,
-            includeFooterWatermark = config.includeFooterWatermark
+            includeFooterWatermark = config.includeFooterWatermark,
+            customFooterText = config.customFooterText
         )
     }
 
@@ -445,7 +447,8 @@ object ExcelReportGenerator {
         merges: List<String>,
         images: List<ExcelEmbeddedImage>,
         isLandscape: Boolean,
-        includeFooterWatermark: Boolean
+        includeFooterWatermark: Boolean,
+        customFooterText: String
     ): File {
         val outDir = File(
             context.getExternalFilesDir(Environment.DIRECTORY_DOCUMENTS) ?: context.filesDir,
@@ -467,7 +470,7 @@ object ExcelReportGenerator {
             putEntry(
                 zos,
                 "xl/worksheets/sheet1.xml",
-                buildSheetXml(colsXml, rowsXml, merges, hasImages, isLandscape, includeFooterWatermark)
+                buildSheetXml(colsXml, rowsXml, merges, hasImages, isLandscape, includeFooterWatermark, customFooterText)
             )
 
             if (hasImages) {
@@ -656,7 +659,8 @@ $imgExtra
         merges: List<String>,
         hasImages: Boolean,
         isLandscape: Boolean,
-        includeFooterWatermark: Boolean
+        includeFooterWatermark: Boolean,
+        customFooterText: String
     ): String {
         val sb = StringBuilder()
         sb.append("""<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
@@ -682,8 +686,9 @@ $rowsXml  </sheetData>
         sb.append("""  <pageMargins left="0.35" right="0.35" top="0.4" bottom="0.4" header="0.2" footer="0.2"/>
   <pageSetup paperSize="9" orientation="$orient" fitToWidth="1" fitToHeight="0"/>
 """)
-        val footerText = if (includeFooterWatermark) {
-            "&amp;LDicetak otomatis via CamQC&amp;RHalaman &amp;P dari &amp;N"
+        val safeFooter = esc(customFooterText.trim().take(80))
+        val footerText = if (includeFooterWatermark && safeFooter.isNotEmpty()) {
+            "&amp;L$safeFooter&amp;RHalaman &amp;P dari &amp;N"
         } else {
             "&amp;RHalaman &amp;P dari &amp;N"
         }

@@ -204,7 +204,7 @@ object WatermarkProcessor {
             lines.add(data.projectName.uppercase(Locale.getDefault()))
         }
         lines.add("[${data.workType}] ${data.itemName}")
-        val locPart = if (data.asLocation.isNotBlank()) "Lokasi/As: ${data.asLocation}  |  " else ""
+        val locPart = if (data.asLocation.isNotBlank()) "Lokasi: ${data.asLocation}  |  " else ""
         lines.add("${locPart}Status: ${data.status}")
         lines.add(if (showGps) "$dateStr  |  $gpsStr" else dateStr)
 

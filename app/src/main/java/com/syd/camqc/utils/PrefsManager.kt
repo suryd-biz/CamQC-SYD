@@ -111,6 +111,13 @@ object PrefsManager {
         prefs(context).edit().putBoolean("report_include_footer_wm", enabled).apply()
     }
 
+    fun getCustomFooterText(context: Context): String =
+        prefs(context).getString("report_custom_footer_text", "Dicetak otomatis via CamQC") ?: "Dicetak otomatis via CamQC"
+
+    fun setCustomFooterText(context: Context, text: String) {
+        prefs(context).edit().putString("report_custom_footer_text", text).apply()
+    }
+
     fun getQcName(context: Context): String =
         prefs(context).getString("qc_name", "Quality Control") ?: "Quality Control"
 
