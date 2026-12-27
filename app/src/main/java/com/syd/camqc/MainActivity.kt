@@ -1,34 +1,29 @@
 package com.syd.camqc
 
 import android.os.Bundle
-import android.widget.Toast
 import androidx.activity.ComponentActivity
-import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
-import androidx.compose.foundation.background
-import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.CameraAlt
-import androidx.compose.material.icons.filled.DarkMode
-import androidx.compose.material.icons.filled.FolderOpen
-import androidx.compose.material.icons.filled.LightMode
-import androidx.compose.material.icons.filled.PictureAsPdf
-import androidx.compose.material3.*
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.darkColorScheme
+import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.*
-import androidx.compose.ui.Alignment
-import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
+import androidx.navigation.NavType
+import androidx.navigation.compose.NavHost
+import androidx.navigation.compose.composable
+import androidx.navigation.compose.rememberNavController
+import androidx.navigation.navArgument
+import com.syd.camqc.data.local.AppDatabase
+import com.syd.camqc.ui.camera.CameraScreen
+import com.syd.camqc.ui.gallery.GalleryScreen
+import com.syd.camqc.ui.home.GroupListScreen
+import com.syd.camqc.ui.home.HomeScreen
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        val dao = AppDatabase.getInstance(applicationContext).qcDao()
+
         setContent {
             var isDarkMode by remember { mutableStateOf(false) }
 
@@ -55,154 +50,62 @@ class MainActivity : ComponentActivity() {
             }
 
             MaterialTheme(colorScheme = colorScheme) {
-                CamQcStarterScreen(
-                    isDarkMode = isDarkMode,
-                    onToggleTheme = { isDarkMode = !isDarkMode },
-                    onExitApp = { finish() }
-                )
-            }
-        }
-    }
-}
+                val navController = rememberNavController()
 
-@OptIn(ExperimentalMaterial3Api::class)
-@Composable
-fun CamQcStarterScreen(
-    isDarkMode: Boolean,
-    onToggleTheme: () -> Unit,
-    onExitApp: () -> Unit
-) {
-    val context = LocalContext.current
-    var backPressedTime by remember { mutableLongStateOf(0L) }
-
-    // Konfirmasi keluar aplikasi (Double-Back Press)
-    BackHandler {
-        val currentTime = System.currentTimeMillis()
-        if (currentTime - backPressedTime < 2000) {
-            onExitApp()
-        } else {
-            backPressedTime = currentTime
-            Toast.makeText(context, "Tekan kembali sekali lagi untuk keluar", Toast.LENGTH_SHORT).show()
-        }
-    }
-
-    val bgGradient = if (isDarkMode) {
-        Brush.verticalGradient(listOf(Color(0xFF0F172A), Color(0xFF162B36)))
-    } else {
-        Brush.verticalGradient(listOf(Color(0xFFE3FDFD), Color(0xFFCBF1F5)))
-    }
-
-    Scaffold(
-        containerColor = Color.Transparent,
-        topBar = {
-            TopAppBar(
-                title = {
-                    Column {
-                        Text(
-                            text = "CamQC",
-                            fontWeight = FontWeight.Bold,
-                            fontSize = 20.sp
-                        )
-                        Text(
-                            text = "v${BuildConfig.VERSION_NAME} • Offline-First QC",
-                            fontSize = 12.sp,
-                            color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.7f)
+                NavHost(navController = navController, startDestination = "home") {
+                    composable("home") {
+                        HomeScreen(
+                            dao = dao,
+                            isDarkMode = isDarkMode,
+                            onToggleTheme = { isDarkMode = !isDarkMode },
+                            onOpenProject = { projectId ->
+                                navController.navigate("groups/$projectId")
+                            },
+                            onExitApp = { finish() }
                         )
                     }
-                },
-                actions = {
-                    IconButton(onClick = onToggleTheme) {
-                        Icon(
-                            imageVector = if (isDarkMode) Icons.Default.LightMode else Icons.Default.DarkMode,
-                            contentDescription = "Ganti Tema"
+
+                    composable(
+                        route = "groups/{projectId}",
+                        arguments = listOf(navArgument("projectId") { type = NavType.LongType })
+                    ) { backStackEntry ->
+                        val projectId = backStackEntry.arguments?.getLong("projectId") ?: return@composable
+                        GroupListScreen(
+                            dao = dao,
+                            projectId = projectId,
+                            isDarkMode = isDarkMode,
+                            onBack = { navController.popBackStack() },
+                            onOpenGallery = { groupId -> navController.navigate("gallery/$groupId") },
+                            onOpenCamera = { groupId -> navController.navigate("camera/$groupId") }
                         )
                     }
-                },
-                colors = TopAppBarDefaults.topAppBarColors(
-                    containerColor = Color.Transparent
-                )
-            )
-        }
-    ) { padding ->
-        Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .background(bgGradient)
-                .padding(padding)
-                .padding(horizontal = 20.dp, vertical = 12.dp),
-            verticalArrangement = Arrangement.spacedBy(16.dp)
-        ) {
-            Card(
-                shape = RoundedCornerShape(20.dp),
-                colors = CardDefaults.cardColors(
-                    containerColor = MaterialTheme.colorScheme.surface.copy(alpha = 0.88f)
-                ),
-                elevation = CardDefaults.cardElevation(defaultElevation = 2.dp),
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                Column(modifier = Modifier.padding(20.dp)) {
-                    Text(
-                        text = "Fondasi Build Berhasil",
-                        fontWeight = FontWeight.Bold,
-                        fontSize = 18.sp,
-                        color = MaterialTheme.colorScheme.primary
-                    )
-                    Spacer(modifier = Modifier.height(6.dp))
-                    Text(
-                        text = "Pipeline APK Signed Release & GitHub Releases sudah aktif. Siap lanjut ke Fase 2 (Kamera Watermark & Auto-Report PDF).",
-                        fontSize = 14.sp,
-                        color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.8f)
-                    )
+
+                    composable(
+                        route = "gallery/{groupId}",
+                        arguments = listOf(navArgument("groupId") { type = NavType.LongType })
+                    ) { backStackEntry ->
+                        val groupId = backStackEntry.arguments?.getLong("groupId") ?: return@composable
+                        GalleryScreen(
+                            dao = dao,
+                            groupId = groupId,
+                            isDarkMode = isDarkMode,
+                            onBack = { navController.popBackStack() },
+                            onOpenCamera = { id -> navController.navigate("camera/$id") }
+                        )
+                    }
+
+                    composable(
+                        route = "camera/{groupId}",
+                        arguments = listOf(navArgument("groupId") { type = NavType.LongType })
+                    ) { backStackEntry ->
+                        val groupId = backStackEntry.arguments?.getLong("groupId") ?: return@composable
+                        CameraScreen(
+                            dao = dao,
+                            groupId = groupId,
+                            onBack = { navController.popBackStack() }
+                        )
+                    }
                 }
-            }
-
-            StarterFeatureCard(
-                icon = Icons.Default.FolderOpen,
-                title = "1. Folder Proyek & Divisi",
-                desc = "Struktur, Arsitektur, MEP, dan K3 tersimpan rapi secara offline."
-            )
-            StarterFeatureCard(
-                icon = Icons.Default.CameraAlt,
-                title = "2. Kamera QC & Smart Stamp",
-                desc = "Rasio 4:3, Quick Label As/Lokasi, tanggal, dan koordinat GPS."
-            )
-            StarterFeatureCard(
-                icon = Icons.Default.PictureAsPdf,
-                title = "3. Auto-Report PDF A4",
-                desc = "Export 1-klik ke Grid 2x2, 2x3, atau Before-After lengkap dengan kop."
-            )
-        }
-    }
-}
-
-@Composable
-fun StarterFeatureCard(icon: ImageVector, title: String, desc: String) {
-    Card(
-        shape = RoundedCornerShape(16.dp),
-        colors = CardDefaults.cardColors(
-            containerColor = MaterialTheme.colorScheme.surface.copy(alpha = 0.8f)
-        ),
-        modifier = Modifier.fillMaxWidth()
-    ) {
-        Row(
-            modifier = Modifier.padding(16.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Icon(
-                imageVector = icon,
-                contentDescription = title,
-                tint = MaterialTheme.colorScheme.primary,
-                modifier = Modifier.size(32.dp)
-            )
-            Spacer(modifier = Modifier.width(16.dp))
-            Column {
-                Text(text = title, fontWeight = FontWeight.SemiBold, fontSize = 15.sp)
-                Spacer(modifier = Modifier.height(2.dp))
-                Text(
-                    text = desc,
-                    fontSize = 13.sp,
-                    color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.72f)
-                )
             }
         }
     }
