@@ -103,8 +103,7 @@ fun GalleryScreen(
             if (photos.isEmpty()) {
                 Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                     Text(
-                        "Belum ada foto di item ini.
-Klik 'Ambil Foto' untuk memotret dengan Watermark QC.",
+                        "Belum ada foto di item ini.\nKlik 'Ambil Foto' untuk memotret dengan Watermark QC.",
                         color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.7f)
                     )
                 }
