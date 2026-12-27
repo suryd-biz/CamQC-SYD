@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<paths>
+    <external-files-path name="qc_photos" path="Pictures/" />
+    <external-files-path name="qc_pdfs" path="Documents/" />
+    <cache-path name="shared_cache" path="/" />
+</paths>
