@@ -4,6 +4,7 @@ import android.content.Context
 import android.content.Intent
 import android.os.Environment
 import android.widget.Toast
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -111,6 +112,7 @@ fun ExportReportScreen(
     // Manual photo selection
     val selectedIds = remember { mutableStateListOf<Long>() }
     var showPhotoPickerModal by remember { mutableStateOf(false) }
+    var previewPhoto by remember { mutableStateOf<PhotoRecordEntity?>(null) }
 
     val selectedPhotos = remember(selectedIds.toList(), allPhotos) {
         val map = allPhotos.associateBy { it.id }
@@ -389,7 +391,9 @@ fun ExportReportScreen(
                                         model = File(photo.filePath),
                                         contentDescription = null,
                                         contentScale = ContentScale.Crop,
-                                        modifier = Modifier.fillMaxSize()
+                                        modifier = Modifier
+                                            .fillMaxSize()
+                                            .clickable { previewPhoto = photo }
                                     )
                                     // Nomor urut
                                     Surface(
@@ -819,10 +823,18 @@ fun ExportReportScreen(
     }
 
     if (showPhotoPickerModal) {
-        PhotoPickerFullScreenDialog(
+        PhotoPickerFullScreenOverlay(
             allPhotos = allPhotos,
             selectedIds = selectedIds,
+            onPreviewPhoto = { photo -> previewPhoto = photo },
             onDismiss = { showPhotoPickerModal = false }
+        )
+    }
+
+    previewPhoto?.let { photo ->
+        PhotoPreviewOverlay(
+            photo = photo,
+            onDismiss = { previewPhoto = null }
         )
     }
 
@@ -849,11 +861,14 @@ fun ExportReportScreen(
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun PhotoPickerFullScreenDialog(
+private fun PhotoPickerFullScreenOverlay(
     allPhotos: List<PhotoRecordEntity>,
     selectedIds: MutableList<Long>,
+    onPreviewPhoto: (PhotoRecordEntity) -> Unit,
     onDismiss: () -> Unit
 ) {
+    BackHandler(onBack = onDismiss)
+
     var searchQuery by remember { mutableStateOf("") }
     var statusFilter by remember { mutableStateOf("Semua") }
     var sortOrder by remember { mutableStateOf(PhotoSortOrder.NEWEST) }
@@ -874,22 +889,14 @@ private fun PhotoPickerFullScreenDialog(
         }
     }
 
-    Dialog(
-        onDismissRequest = onDismiss,
-        properties = DialogProperties(
-            usePlatformDefaultWidth = false,
-            decorFitsSystemWindows = false
-        )
-    ) {
-        Surface(
-            modifier = Modifier
-                .fillMaxSize()
-                .systemBarsPadding(),
-            color = MaterialTheme.colorScheme.background,
-            contentColor = MaterialTheme.colorScheme.onBackground
-        ) {
-            Column(modifier = Modifier.fillMaxSize()) {
-                // Responsive Top Bar
+    // Dirender langsung di dalam Window Activity (bukan Dialog) agar insets navigation bar 100% responsif & tidak pernah terpotong!
+    Scaffold(
+        modifier = Modifier.fillMaxSize(),
+        containerColor = MaterialTheme.colorScheme.background,
+        contentColor = MaterialTheme.colorScheme.onBackground,
+        contentWindowInsets = WindowInsets.safeDrawing,
+        topBar = {
+            Column {
                 TopAppBar(
                     title = {
                         Text(
@@ -921,129 +928,15 @@ private fun PhotoPickerFullScreenDialog(
                     colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.surface)
                 )
                 HorizontalDivider(color = MaterialTheme.colorScheme.outline)
-
-                // Search Bar
-                OutlinedTextField(
-                    value = searchQuery,
-                    onValueChange = { searchQuery = it },
-                    placeholder = { Text("Cari As/Lokasi atau Catatan...", maxLines = 1, overflow = TextOverflow.Ellipsis) },
-                    leadingIcon = { Icon(Icons.Default.Search, contentDescription = null) },
-                    singleLine = true,
-                    colors = appleOutlinedFieldColors(),
-                    shape = AppleShapes.Pill,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 14.dp, vertical = 8.dp)
-                )
-
-                // Sort (Terbaru / Terlama) + Status Filter Strip
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .horizontalScroll(rememberScrollState())
-                        .padding(horizontal = 14.dp, vertical = 2.dp),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    PhotoSortOrder.entries.forEach { order ->
-                        FilterChip(
-                            selected = sortOrder == order,
-                            onClick = { sortOrder = order },
-                            leadingIcon = {
-                                Icon(
-                                    imageVector = Icons.Default.Sort,
-                                    contentDescription = null,
-                                    modifier = Modifier.size(15.dp)
-                                )
-                            },
-                            label = { Text(order.label, style = MaterialTheme.typography.labelMedium) },
-                            shape = AppleShapes.Pill,
-                            colors = appleFilterChipColors()
-                        )
-                    }
-                    VerticalDivider(modifier = Modifier.height(20.dp), color = MaterialTheme.colorScheme.outline)
-                    statusOptions.forEach { st ->
-                        FilterChip(
-                            selected = statusFilter == st,
-                            onClick = { statusFilter = st },
-                            label = { Text(st, style = MaterialTheme.typography.labelMedium) },
-                            shape = AppleShapes.Pill,
-                            colors = appleFilterChipColors()
-                        )
-                    }
-                }
-
-                // Virtualized 3-column Grid
-                LazyVerticalGrid(
-                    columns = GridCells.Fixed(3),
-                    contentPadding = PaddingValues(12.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    modifier = Modifier.weight(1f).fillMaxWidth()
-                ) {
-                    items(filteredPhotos, key = { it.id }) { photo ->
-                        val orderIdx = selectedIds.indexOf(photo.id)
-                        val isSelected = orderIdx >= 0
-                        Box(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .aspectRatio(4f / 3f)
-                                .clip(AppleShapes.Small)
-                                .border(
-                                    width = if (isSelected) 3.dp else 1.dp,
-                                    color = if (isSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline,
-                                    shape = AppleShapes.Small
-                                )
-                                .clickable {
-                                    if (isSelected) selectedIds.remove(photo.id) else selectedIds.add(photo.id)
-                                }
-                        ) {
-                            AsyncImage(
-                                model = File(photo.filePath),
-                                contentDescription = photo.asLocation,
-                                contentScale = ContentScale.Crop,
-                                modifier = Modifier.fillMaxSize()
-                            )
-                            if (isSelected) {
-                                Surface(
-                                    shape = AppleShapes.Pill,
-                                    color = MaterialTheme.colorScheme.primary,
-                                    modifier = Modifier.align(Alignment.TopEnd).padding(4.dp)
-                                ) {
-                                    Text(
-                                        text = "${orderIdx + 1}",
-                                        style = MaterialTheme.typography.labelSmall,
-                                        fontWeight = FontWeight.Bold,
-                                        color = MaterialTheme.colorScheme.onPrimary,
-                                        modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp)
-                                    )
-                                }
-                            }
-                            if (photo.asLocation.isNotBlank()) {
-                                Surface(
-                                    color = Color.Black.copy(alpha = 0.6f),
-                                    modifier = Modifier.align(Alignment.BottomStart).fillMaxWidth()
-                                ) {
-                                    Text(
-                                        text = photo.asLocation,
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = Color.White,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis,
-                                        modifier = Modifier.padding(horizontal = 4.dp, vertical = 2.dp)
-                                    )
-                                }
-                            }
-                        }
-                    }
-                }
-
-                // Responsive Bottom Action Bar (100% visible, never clipped!)
-                HorizontalDivider(color = MaterialTheme.colorScheme.outline)
-                Surface(
-                    color = MaterialTheme.colorScheme.surface,
-                    modifier = Modifier.fillMaxWidth()
-                ) {
+            }
+        },
+        bottomBar = {
+            Surface(
+                color = MaterialTheme.colorScheme.surface,
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Column(modifier = Modifier.navigationBarsPadding()) {
+                    HorizontalDivider(color = MaterialTheme.colorScheme.outline)
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -1067,6 +960,215 @@ private fun PhotoPickerFullScreenDialog(
                             Text("Selesai", style = MaterialTheme.typography.labelLarge, maxLines = 1)
                         }
                     }
+                }
+            }
+        }
+    ) { padding ->
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(padding)
+        ) {
+            OutlinedTextField(
+                value = searchQuery,
+                onValueChange = { searchQuery = it },
+                placeholder = { Text("Cari As/Lokasi atau Catatan...", maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                leadingIcon = { Icon(Icons.Default.Search, contentDescription = null) },
+                singleLine = true,
+                colors = appleOutlinedFieldColors(),
+                shape = AppleShapes.Pill,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 14.dp, vertical = 8.dp)
+            )
+
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .horizontalScroll(rememberScrollState())
+                    .padding(horizontal = 14.dp, vertical = 2.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                PhotoSortOrder.entries.forEach { order ->
+                    FilterChip(
+                        selected = sortOrder == order,
+                        onClick = { sortOrder = order },
+                        leadingIcon = {
+                            Icon(
+                                imageVector = Icons.Default.Sort,
+                                contentDescription = null,
+                                modifier = Modifier.size(15.dp)
+                            )
+                        },
+                        label = { Text(order.label, style = MaterialTheme.typography.labelMedium) },
+                        shape = AppleShapes.Pill,
+                        colors = appleFilterChipColors()
+                    )
+                }
+                VerticalDivider(modifier = Modifier.height(20.dp), color = MaterialTheme.colorScheme.outline)
+                statusOptions.forEach { st ->
+                    FilterChip(
+                        selected = statusFilter == st,
+                        onClick = { statusFilter = st },
+                        label = { Text(st, style = MaterialTheme.typography.labelMedium) },
+                        shape = AppleShapes.Pill,
+                        colors = appleFilterChipColors()
+                    )
+                }
+            }
+
+            LazyVerticalGrid(
+                columns = GridCells.Fixed(3),
+                contentPadding = PaddingValues(12.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                modifier = Modifier.weight(1f).fillMaxWidth()
+            ) {
+                items(filteredPhotos, key = { it.id }) { photo ->
+                    val orderIdx = selectedIds.indexOf(photo.id)
+                    val isSelected = orderIdx >= 0
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .aspectRatio(4f / 3f)
+                            .clip(AppleShapes.Small)
+                            .border(
+                                width = if (isSelected) 3.dp else 1.dp,
+                                color = if (isSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline,
+                                shape = AppleShapes.Small
+                            )
+                            .clickable {
+                                if (isSelected) selectedIds.remove(photo.id) else selectedIds.add(photo.id)
+                            }
+                    ) {
+                        AsyncImage(
+                            model = File(photo.filePath),
+                            contentDescription = photo.asLocation,
+                            contentScale = ContentScale.Crop,
+                            modifier = Modifier.fillMaxSize()
+                        )
+                        // Tombol Preview (Zoom) di pojok kiri atas
+                        Surface(
+                            shape = AppleShapes.Pill,
+                            color = Color.Black.copy(alpha = 0.6f),
+                            modifier = Modifier
+                                .align(Alignment.TopStart)
+                                .padding(4.dp)
+                                .clickable { onPreviewPhoto(photo) }
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.ZoomIn,
+                                contentDescription = "Preview Foto",
+                                tint = Color.White,
+                                modifier = Modifier.padding(4.dp).size(14.dp)
+                            )
+                        }
+                        if (isSelected) {
+                            Surface(
+                                shape = AppleShapes.Pill,
+                                color = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.align(Alignment.TopEnd).padding(4.dp)
+                            ) {
+                                Text(
+                                    text = "${orderIdx + 1}",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    fontWeight = FontWeight.Bold,
+                                    color = MaterialTheme.colorScheme.onPrimary,
+                                    modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp)
+                                )
+                            }
+                        }
+                        if (photo.asLocation.isNotBlank()) {
+                            Surface(
+                                color = Color.Black.copy(alpha = 0.6f),
+                                modifier = Modifier.align(Alignment.BottomStart).fillMaxWidth()
+                            ) {
+                                Text(
+                                    text = photo.asLocation,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = Color.White,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.padding(horizontal = 4.dp, vertical = 2.dp)
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun PhotoPreviewOverlay(
+    photo: PhotoRecordEntity,
+    onDismiss: () -> Unit
+) {
+    BackHandler(onBack = onDismiss)
+    val fmt = remember { SimpleDateFormat("dd/MM/yyyy HH:mm", Locale("id", "ID")) }
+
+    Surface(
+        modifier = Modifier.fillMaxSize(),
+        color = Color.Black
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .systemBarsPadding()
+        ) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 8.dp, vertical = 6.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                IconButton(onClick = onDismiss) {
+                    Icon(Icons.Default.Close, contentDescription = "Tutup", tint = Color.White)
+                }
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = photo.asLocation.ifBlank { "Preview Foto" },
+                        style = MaterialTheme.typography.titleMedium,
+                        color = Color.White,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    Text(
+                        text = "${photo.status} • ${fmt.format(Date(photo.timestamp))}",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = Color(0xFFCCCCCC)
+                    )
+                }
+            }
+
+            Box(
+                modifier = Modifier
+                    .weight(1f)
+                    .fillMaxWidth()
+                    .padding(12.dp),
+                contentAlignment = Alignment.Center
+            ) {
+                AsyncImage(
+                    model = File(photo.filePath),
+                    contentDescription = photo.asLocation,
+                    contentScale = ContentScale.Fit,
+                    modifier = Modifier.fillMaxSize()
+                )
+            }
+
+            if (photo.note.isNotBlank()) {
+                Surface(
+                    color = Color(0xFF1C1C1E),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Text(
+                        text = photo.note,
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = Color.White,
+                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp)
+                    )
                 }
             }
         }

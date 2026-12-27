@@ -304,6 +304,27 @@ fun SettingsScreen(
 
                     HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
 
+                    Text("Posisi Stempel:", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurface)
+                    Row(
+                        modifier = Modifier.horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        WatermarkPosition.entries.forEach { pos ->
+                            FilterChip(
+                                selected = wmPos == pos,
+                                onClick = {
+                                    wmPos = pos
+                                    PrefsManager.setWatermarkPosition(context, pos)
+                                },
+                                label = { Text(pos.label, style = MaterialTheme.typography.labelMedium) },
+                                shape = AppleShapes.Pill,
+                                colors = appleFilterChipColors()
+                            )
+                        }
+                    }
+
+                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.SpaceBetween,
@@ -311,7 +332,7 @@ fun SettingsScreen(
                     ) {
                         Column(modifier = Modifier.weight(1f)) {
                             Text("Tampilkan Logo di Foto", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurface)
-                            Text("Menempelkan logo kop di pojok kanan atas foto", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            Text("Tempel logo transparan tanpa background di atas foto", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
                         Switch(
                             checked = showWmLogo,
@@ -359,7 +380,7 @@ fun SettingsScreen(
                                     modifier = Modifier.width(120.dp)
                                 )
                                 Text(
-                                    "Pilih 1 file gambar logo (PNG/JPG) khusus untuk ditempel pada foto lapangan.",
+                                    "Pilih 1 file gambar logo (PNG transparan disarankan) khusus untuk foto lapangan.",
                                     style = MaterialTheme.typography.labelMedium,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                     modifier = Modifier.weight(1f)
@@ -401,27 +422,6 @@ fun SettingsScreen(
                             valueRange = 1f..10f,
                             steps = 8
                         )
-                    }
-
-                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-
-                    Text("Posisi Stempel:", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurface)
-                    Row(
-                        modifier = Modifier.horizontalScroll(rememberScrollState()),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        WatermarkPosition.entries.forEach { pos ->
-                            FilterChip(
-                                selected = wmPos == pos,
-                                onClick = {
-                                    wmPos = pos
-                                    PrefsManager.setWatermarkPosition(context, pos)
-                                },
-                                label = { Text(pos.label, style = MaterialTheme.typography.labelMedium) },
-                                shape = AppleShapes.Pill,
-                                colors = appleFilterChipColors()
-                            )
-                        }
                     }
                 }
             }

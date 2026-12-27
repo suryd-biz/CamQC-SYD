@@ -154,41 +154,28 @@ object WatermarkProcessor {
 
         val targetLogoH = (shortSide * 0.068f).coerceIn(36f, 88f)
         val gap = targetLogoH * 0.24f
-        val padH = targetLogoH * 0.26f
-        val padV = targetLogoH * 0.16f
-
         val maxSingleLogoW = if (loadedLogos.size == 1) width * 0.35f else width * 0.22f
         val scaledWidths = loadedLogos.map { bmp ->
             val ratio = bmp.width.toFloat() / bmp.height.toFloat().coerceAtLeast(1f)
             (targetLogoH * ratio).coerceAtMost(maxSingleLogoW)
         }
 
-        val totalLogosW = scaledWidths.sum() + gap * (loadedLogos.size - 1)
-        val boxW = (totalLogosW + padH * 2).coerceAtMost(width - margin * 2)
-        val boxH = targetLogoH + padV * 2
-
+        val totalLogosW = (scaledWidths.sum() + gap * (loadedLogos.size - 1)).coerceAtMost(width - margin * 2)
         val left = when (pos) {
             WatermarkPosition.TOP_LEFT, WatermarkPosition.BOTTOM_LEFT -> margin
-            WatermarkPosition.TOP_RIGHT, WatermarkPosition.BOTTOM_RIGHT -> (width - margin - boxW).coerceAtLeast(margin)
+            WatermarkPosition.TOP_RIGHT, WatermarkPosition.BOTTOM_RIGHT -> (width - margin - totalLogosW).coerceAtLeast(margin)
         }
         val top = when (pos) {
             WatermarkPosition.TOP_LEFT, WatermarkPosition.TOP_RIGHT -> margin
-            WatermarkPosition.BOTTOM_LEFT, WatermarkPosition.BOTTOM_RIGHT -> (height - margin - boxH).coerceAtLeast(margin)
+            WatermarkPosition.BOTTOM_LEFT, WatermarkPosition.BOTTOM_RIGHT -> (height - margin - targetLogoH).coerceAtLeast(margin)
         }
-        val right = left + boxW
-        val bottom = top + boxH
 
-        val bgPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = Color.argb(235, 255, 255, 255)
-            style = Paint.Style.FILL
-        }
-        canvas.drawRoundRect(RectF(left, top, right, bottom), 10f, 10f, bgPaint)
-
-        var curX = left + padH
+        // Tanpa background kotak — logo langsung tampil transparan bersih di atas foto
+        var curX = left
         val imgPaint = Paint(Paint.FILTER_BITMAP_FLAG)
         loadedLogos.forEachIndexed { idx, bmp ->
             val w = scaledWidths[idx]
-            val dst = RectF(curX, top + padV, curX + w, top + padV + targetLogoH)
+            val dst = RectF(curX, top, curX + w, top + targetLogoH)
             canvas.drawBitmap(bmp, null, dst, imgPaint)
             bmp.recycle()
             curX += w + gap
@@ -222,60 +209,39 @@ object WatermarkProcessor {
         lines.add(if (showGps) "$dateStr  |  $gpsStr" else dateStr)
 
         val baseTextSize = (shortSide * 0.028f).coerceIn(20f, 40f)
+        val isRightAligned = (position == WatermarkPosition.BOTTOM_RIGHT || position == WatermarkPosition.TOP_RIGHT)
+        val align = if (isRightAligned) Paint.Align.RIGHT else Paint.Align.LEFT
+
         val titlePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             color = Color.WHITE
             textSize = baseTextSize * 1.06f
             typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD)
-            setShadowLayer(2f, 1f, 1f, Color.BLACK)
+            textAlign = align
+            setShadowLayer(5f, 1.5f, 1.5f, Color.BLACK)
         }
         val bodyPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = Color.parseColor("#F5F5F7")
+            color = Color.WHITE
             textSize = baseTextSize
             typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.NORMAL)
-            setShadowLayer(2f, 1f, 1f, Color.BLACK)
+            textAlign = align
+            setShadowLayer(5f, 1.5f, 1.5f, Color.BLACK)
         }
 
-        val lineSpacing = baseTextSize * 1.38f
-        val paddingH = baseTextSize * 0.9f
-        val paddingV = baseTextSize * 0.7f
-        val margin = shortSide * 0.025f
+        val lineSpacing = baseTextSize * 1.35f
+        val margin = shortSide * 0.03f
+        val totalTextHeight = lines.size * lineSpacing
 
-        var maxLineWidth = 0f
-        lines.forEachIndexed { idx, line ->
-            val p = if (idx == 0 && showProject) titlePaint else bodyPaint
-            maxLineWidth = maxOf(maxLineWidth, p.measureText(line))
-        }
-
-        val boxWidth = (maxLineWidth + paddingH * 2).coerceAtMost(width - margin * 2)
-        val boxHeight = (lines.size * lineSpacing) + paddingV * 1.6f
-
-        val left = when (position) {
-            WatermarkPosition.BOTTOM_LEFT, WatermarkPosition.TOP_LEFT -> margin
-            WatermarkPosition.BOTTOM_RIGHT, WatermarkPosition.TOP_RIGHT -> width - margin - boxWidth
-        }
-        val top = when (position) {
+        val anchorX = if (isRightAligned) width - margin else margin
+        val startTop = when (position) {
             WatermarkPosition.TOP_LEFT, WatermarkPosition.TOP_RIGHT -> margin
-            WatermarkPosition.BOTTOM_LEFT, WatermarkPosition.BOTTOM_RIGHT -> height - margin - boxHeight
+            WatermarkPosition.BOTTOM_LEFT, WatermarkPosition.BOTTOM_RIGHT -> height - margin - totalTextHeight
         }
-        val right = left + boxWidth
-        val bottom = top + boxHeight
 
-        val bgPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = Color.argb(180, 29, 29, 31)
-            style = Paint.Style.FILL
-        }
-        canvas.drawRoundRect(RectF(left, top, right, bottom), 14f, 14f, bgPaint)
-
-        val accentPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = Color.parseColor("#2997FF")
-            style = Paint.Style.FILL
-        }
-        canvas.drawRoundRect(RectF(left, top, left + 8f, bottom), 6f, 6f, accentPaint)
-
-        var y = top + paddingV + baseTextSize
+        // Tanpa background kotak — teks putih bersih dengan shadow tegas agar tetap jelas terbaca
+        var y = startTop + baseTextSize
         lines.forEachIndexed { idx, line ->
             val p = if (idx == 0 && showProject) titlePaint else bodyPaint
-            canvas.drawText(line, left + paddingH + 6f, y, p)
+            canvas.drawText(line, anchorX, y, p)
             y += lineSpacing
         }
     }
