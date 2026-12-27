@@ -21,13 +21,22 @@ enum class PdfLayoutMode(val label: String) {
     BEFORE_AFTER("Before - After (2 Kolom)")
 }
 
+enum class PhotoOrientationMode(val label: String) {
+    LANDSCAPE("Landscape (Default)"),
+    PORTRAIT("Portrait")
+}
+
 data class ReportConfig(
+    val projectName: String = "",
+    val projectLocation: String = "",
+    val activityName: String = "",
     val title: String = "DOKUMENTASI CEKLIS PEKERJAAN",
     val docNumber: String = "",
     val reportDate: String = "",
     val qcName: String = "Quality Control",
     val mkName: String = "Konsultan Pengawas / MK",
     val layoutMode: PdfLayoutMode = PdfLayoutMode.GRID_2X3,
+    val photoOrientation: PhotoOrientationMode = PhotoOrientationMode.LANDSCAPE,
     val logoOwnerPath: String? = null,
     val logoConsultantPath: String? = null,
     val logoContractorPath: String? = null,
@@ -39,9 +48,9 @@ object PdfReportGenerator {
 
     private const val PAGE_WIDTH = 595
     private const val PAGE_HEIGHT = 842
-    private const val MARGIN_H = 28f
-    private const val MARGIN_TOP = 26f
-    private const val MARGIN_BOTTOM = 26f
+    private const val MARGIN_H = 26f
+    private const val MARGIN_TOP = 24f
+    private const val MARGIN_BOTTOM = 24f
 
     fun generate(
         context: Context,
@@ -53,10 +62,14 @@ object PdfReportGenerator {
         val validPhotos = photos.filter { File(it.filePath).let { f -> f.exists() && f.length() > 0L } }
         require(validPhotos.isNotEmpty()) { "Tidak ada file foto valid untuk di-export." }
 
-        val document = PdfDocument()
+        val effProjectName = config.projectName.ifBlank { project.name }
+        val effLocation = config.projectLocation.ifBlank { project.location }
+        val effActivity = config.activityName.ifBlank { group.itemName }
         val effectiveDate = config.reportDate.ifBlank {
             SimpleDateFormat("EEEE / dd MMMM yyyy", Locale("id", "ID")).format(Date())
         }
+
+        val document = PdfDocument()
         val contentWidth = PAGE_WIDTH - (MARGIN_H * 2)
 
         val chunks: List<List<Any>> = when (config.layoutMode) {
@@ -72,18 +85,24 @@ object PdfReportGenerator {
             val page = document.startPage(pageInfo)
             val canvas = page.canvas
 
-            var cursorY = MARGIN_TOP
-            cursorY = if (pageIndex == 0) {
-                drawOfficialKopHeader(canvas, project, group, config, effectiveDate, cursorY, contentWidth)
-            } else {
-                drawContinuationHeader(canvas, project, group, effectiveDate, cursorY, contentWidth)
-            }
+            // Kop Header Lengkap SELALU muncul di setiap halaman (Halaman 1, 2, 3, dst.)
+            var cursorY = drawOfficialKopHeader(
+                canvas = canvas,
+                projectName = effProjectName,
+                location = effLocation,
+                activityName = effActivity,
+                workType = group.division,
+                config = config,
+                dateStr = effectiveDate,
+                startY = MARGIN_TOP,
+                contentWidth = contentWidth
+            )
 
-            cursorY += 6f
+            cursorY += 5f
 
             val isLastPage = (pageIndex == totalPages - 1)
-            val signatureReserve = if (isLastPage && config.includeSignature) 92f else 0f
-            val footerReserve = 18f
+            val signatureReserve = if (isLastPage && config.includeSignature) 88f else 0f
+            val footerReserve = 16f
             val availableHeight = (PAGE_HEIGHT - MARGIN_BOTTOM - footerReserve - signatureReserve) - cursorY
 
             when (config.layoutMode) {
@@ -97,7 +116,8 @@ object PdfReportGenerator {
                         rows = 3,
                         startY = cursorY,
                         contentWidth = contentWidth,
-                        availableHeight = availableHeight
+                        availableHeight = availableHeight,
+                        photoOrientation = config.photoOrientation
                     )
                 }
                 PdfLayoutMode.GRID_2X2 -> {
@@ -110,7 +130,8 @@ object PdfReportGenerator {
                         rows = 2,
                         startY = cursorY,
                         contentWidth = contentWidth,
-                        availableHeight = availableHeight
+                        availableHeight = availableHeight,
+                        photoOrientation = config.photoOrientation
                     )
                 }
                 PdfLayoutMode.BEFORE_AFTER -> {
@@ -121,7 +142,8 @@ object PdfReportGenerator {
                         startIndex = pageIndex * 3,
                         startY = cursorY,
                         contentWidth = contentWidth,
-                        availableHeight = availableHeight
+                        availableHeight = availableHeight,
+                        photoOrientation = config.photoOrientation
                     )
                 }
             }
@@ -131,7 +153,7 @@ object PdfReportGenerator {
                     canvas = canvas,
                     config = config,
                     dateStr = effectiveDate,
-                    topY = PAGE_HEIGHT - MARGIN_BOTTOM - footerReserve - 84f,
+                    topY = PAGE_HEIGHT - MARGIN_BOTTOM - footerReserve - 82f,
                     contentWidth = contentWidth
                 )
             }
@@ -146,7 +168,7 @@ object PdfReportGenerator {
         )
         if (!outDir.exists()) outDir.mkdirs()
 
-        val safeItem = group.itemName.replace(Regex("[^a-zA-Z0-9_-]"), "_").take(28)
+        val safeItem = effActivity.replace(Regex("[^a-zA-Z0-9_-]"), "_").take(28)
         val timeTag = SimpleDateFormat("yyyyMMdd_HHmm", Locale.US).format(Date())
         val outFile = File(outDir, "QC_${safeItem}_${timeTag}.pdf")
 
@@ -155,10 +177,6 @@ object PdfReportGenerator {
         return outFile
     }
 
-    /**
-     * Memasangkan foto Before & After dengan cerdas berdasarkan Lokasi/As,
-     * dan tetap menyertakan semua foto lainnya agar TIDAK ADA 1 foto pun yang terlewat.
-     */
     fun pairPhotosForDefectList(photos: List<PhotoRecordEntity>): List<Pair<PhotoRecordEntity?, PhotoRecordEntity?>> {
         val result = mutableListOf<Pair<PhotoRecordEntity?, PhotoRecordEntity?>>()
         val remainingAfters = photos.filter { it.status.equals("After", ignoreCase = true) }.toMutableList()
@@ -179,11 +197,9 @@ object PdfReportGenerator {
             }
             result.add(Pair(b, pairedAfter))
         }
-        // Sisa foto After tanpa pasangan Before
         for (a in remainingAfters) {
             result.add(Pair(null, a))
         }
-        // Foto berstatus Progress / Approved tetap ikut (tidak ada yang terlewat)
         for (o in others) {
             if (o.status.equals("Approved", ignoreCase = true)) {
                 result.add(Pair(null, o))
@@ -196,8 +212,10 @@ object PdfReportGenerator {
 
     private fun drawOfficialKopHeader(
         canvas: Canvas,
-        project: ProjectEntity,
-        group: InspectionGroupEntity,
+        projectName: String,
+        location: String,
+        activityName: String,
+        workType: String,
         config: ReportConfig,
         dateStr: String,
         startY: Float,
@@ -216,7 +234,6 @@ object PdfReportGenerator {
         val rolePaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
             color = Color.parseColor("#334155")
             textSize = 6.8f
-            typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.NORMAL)
         }
         val labelPaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
             color = Color.parseColor("#1D1D1F")
@@ -226,17 +243,16 @@ object PdfReportGenerator {
         val valuePaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
             color = Color.parseColor("#1D1D1F")
             textSize = 8f
-            typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.NORMAL)
         }
         val titlePaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
             color = Color.parseColor("#1D1D1F")
-            textSize = 11f
+            textSize = 10.5f
             typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD)
             textAlign = Paint.Align.CENTER
         }
 
         // 1. 3-Column Logo Bar: Owner | Konsultan MK | Kontraktor Pelaksana
-        val logoBarH = 54f
+        val logoBarH = 52f
         val col3W = contentWidth / 3f
         canvas.drawRect(MARGIN_H, startY, MARGIN_H + contentWidth, startY + logoBarH, borderPaint)
         canvas.drawLine(MARGIN_H + col3W, startY, MARGIN_H + col3W, startY + logoBarH, borderPaint)
@@ -256,9 +272,9 @@ object PdfReportGenerator {
             }
         }
 
-        // 2. Metadata Rows (Proyek / Lokasi, Hari/Tanggal / Kegiatan, optional No. Dokumen / Jenis Pekerjaan)
+        // 2. Metadata Rows
         val metaTop = startY + logoBarH
-        val rowH = 15f
+        val rowH = 14.5f
         val hasDocNo = config.docNumber.isNotBlank()
         val metaRows = if (hasDocNo) 3 else 2
         val metaH = rowH * metaRows
@@ -267,66 +283,36 @@ object PdfReportGenerator {
         canvas.drawRect(MARGIN_H, metaTop, MARGIN_H + contentWidth, metaTop + metaH, borderPaint)
         canvas.drawLine(midX, metaTop, midX, metaTop + metaH, borderPaint)
 
-        // Row 1
-        canvas.drawText("Proyek", MARGIN_H + 5f, metaTop + 11f, labelPaint)
-        canvas.drawText(": ${project.name.take(40)}", MARGIN_H + 68f, metaTop + 11f, valuePaint)
-        canvas.drawText("Lokasi", midX + 5f, metaTop + 11f, labelPaint)
-        canvas.drawText(": ${project.location.take(36)}", midX + 68f, metaTop + 11f, valuePaint)
+        canvas.drawText("Proyek", MARGIN_H + 5f, metaTop + 10.5f, labelPaint)
+        canvas.drawText(": ${projectName.take(40)}", MARGIN_H + 66f, metaTop + 10.5f, valuePaint)
+        canvas.drawText("Lokasi", midX + 5f, metaTop + 10.5f, labelPaint)
+        canvas.drawText(": ${location.take(36)}", midX + 66f, metaTop + 10.5f, valuePaint)
 
-        // Row 2
-        canvas.drawText("Hari / Tanggal", MARGIN_H + 5f, metaTop + rowH + 11f, labelPaint)
-        canvas.drawText(": ${dateStr.take(38)}", MARGIN_H + 68f, metaTop + rowH + 11f, valuePaint)
-        canvas.drawText("Kegiatan", midX + 5f, metaTop + rowH + 11f, labelPaint)
-        canvas.drawText(": ${group.itemName.take(36)}", midX + 68f, metaTop + rowH + 11f, valuePaint)
+        canvas.drawText("Hari / Tanggal", MARGIN_H + 5f, metaTop + rowH + 10.5f, labelPaint)
+        canvas.drawText(": ${dateStr.take(38)}", MARGIN_H + 66f, metaTop + rowH + 10.5f, valuePaint)
+        canvas.drawText("Kegiatan", midX + 5f, metaTop + rowH + 10.5f, labelPaint)
+        canvas.drawText(": ${activityName.take(36)}", midX + 66f, metaTop + rowH + 10.5f, valuePaint)
 
-        // Row 3 (Optional No. Dokumen & Jenis Pekerjaan)
         if (hasDocNo) {
-            canvas.drawText("No. Dokumen", MARGIN_H + 5f, metaTop + rowH * 2f + 11f, labelPaint)
-            canvas.drawText(": ${config.docNumber.take(38)}", MARGIN_H + 68f, metaTop + rowH * 2f + 11f, valuePaint)
-            canvas.drawText("Jenis Pekerjaan", midX + 5f, metaTop + rowH * 2f + 11f, labelPaint)
-            canvas.drawText(": ${group.division}", midX + 68f, metaTop + rowH * 2f + 11f, valuePaint)
+            canvas.drawText("No. Dokumen", MARGIN_H + 5f, metaTop + rowH * 2f + 10.5f, labelPaint)
+            canvas.drawText(": ${config.docNumber.take(38)}", MARGIN_H + 66f, metaTop + rowH * 2f + 10.5f, valuePaint)
+            canvas.drawText("Jenis Pekerjaan", midX + 5f, metaTop + rowH * 2f + 10.5f, labelPaint)
+            canvas.drawText(": $workType", midX + 66f, metaTop + rowH * 2f + 10.5f, valuePaint)
         }
 
-        // 3. Document Title Banner (Clean white with crisp top & bottom hairline)
+        // 3. Document Title Banner
         val titleTop = metaTop + metaH
-        val titleH = 22f
+        val titleH = 21f
         canvas.drawLine(MARGIN_H, titleTop, MARGIN_H + contentWidth, titleTop, strongLinePaint)
         canvas.drawText(
             config.title.uppercase(Locale.getDefault()),
             MARGIN_H + contentWidth / 2f,
-            titleTop + 15f,
+            titleTop + 14.5f,
             titlePaint
         )
         canvas.drawLine(MARGIN_H, titleTop + titleH, MARGIN_H + contentWidth, titleTop + titleH, strongLinePaint)
 
         return titleTop + titleH
-    }
-
-    private fun drawContinuationHeader(
-        canvas: Canvas,
-        project: ProjectEntity,
-        group: InspectionGroupEntity,
-        dateStr: String,
-        startY: Float,
-        contentWidth: Float
-    ): Float {
-        val paint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = Color.parseColor("#1D1D1F")
-            textSize = 8.5f
-            typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD)
-        }
-        val linePaint = Paint().apply {
-            color = Color.parseColor("#94A3B8")
-            strokeWidth = 0.8f
-        }
-        canvas.drawText(
-            "${project.name} • ${group.itemName} ($dateStr)",
-            MARGIN_H,
-            startY + 10f,
-            paint
-        )
-        canvas.drawLine(MARGIN_H, startY + 14f, MARGIN_H + contentWidth, startY + 14f, linePaint)
-        return startY + 16f
     }
 
     private fun drawOfficialGrid(
@@ -337,7 +323,8 @@ object PdfReportGenerator {
         rows: Int,
         startY: Float,
         contentWidth: Float,
-        availableHeight: Float
+        availableHeight: Float,
+        photoOrientation: PhotoOrientationMode
     ) {
         val cellWidth = contentWidth / cols
         val cellHeight = availableHeight / rows
@@ -360,8 +347,7 @@ object PdfReportGenerator {
         }
         val captionPaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
             color = Color.parseColor("#1D1D1F")
-            textSize = if (rows == 2) 8.5f else 7.8f
-            typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.NORMAL)
+            textSize = if (rows == 2) 8.3f else 7.6f
         }
 
         items.forEachIndexed { idx, photo ->
@@ -370,42 +356,42 @@ object PdfReportGenerator {
             val left = MARGIN_H + c * cellWidth
             val top = startY + r * cellHeight
 
-            // Outer cell border
             canvas.drawRect(left, top, left + cellWidth, top + cellHeight, borderPaint)
 
-            // Top centered title: Dokumentasi 1, Dokumentasi 2, ...
             val docNum = startIndex + idx + 1
-            canvas.drawText("Dokumentasi $docNum", left + cellWidth / 2f, top + 13f, docHeaderPaint)
+            canvas.drawText("Dokumentasi $docNum", left + cellWidth / 2f, top + 12f, docHeaderPaint)
 
-            // Caption is STRICTLY OPTIONAL (no forced "Dokumentasi Inspeksi Lapangan"!)
             val captionText = photo.note.trim()
             val hasCaption = captionText.isNotEmpty()
-            val captionBoxH = if (hasCaption) (if (rows == 2) 28f else 22f) else 0f
-            val bottomPad = if (hasCaption) captionBoxH + 10f else 8f
+            // Tighter caption height & minimal margin
+            val captionBoxH = if (hasCaption) (if (rows == 2) 22f else 18f) else 0f
+            val bottomPad = if (hasCaption) captionBoxH + 6f else 6f
 
-            val photoRect = RectF(
-                left + 10f,
-                top + 18f,
-                left + cellWidth - 10f,
+            val rawPhotoArea = RectF(
+                left + 6f,
+                top + 16f,
+                left + cellWidth - 6f,
                 top + cellHeight - bottomPad
             )
-            drawBitmapFitCenter(canvas, photo.filePath, photoRect, maxDecode = 950)
+            val framedRect = computeOrientedRect(rawPhotoArea, photoOrientation)
+            drawBitmapCenterCrop(canvas, photo.filePath, framedRect, maxDecode = 950)
 
             if (hasCaption) {
-                val capLeft = left + 10f
-                val capRight = left + cellWidth - 10f
-                val capBottom = top + cellHeight - 5f
+                // Tighter horizontal margin (4pt) so caption box is neat and crisp
+                val capLeft = left + 4f
+                val capRight = left + cellWidth - 4f
+                val capBottom = top + cellHeight - 3f
                 val capTop = capBottom - captionBoxH
                 canvas.drawRect(capLeft, capTop, capRight, capBottom, innerBorderPaint)
 
                 val layout = StaticLayout.Builder
-                    .obtain(captionText, 0, captionText.length, captionPaint, (capRight - capLeft - 8f).toInt().coerceAtLeast(20))
+                    .obtain(captionText, 0, captionText.length, captionPaint, (capRight - capLeft - 6f).toInt().coerceAtLeast(20))
                     .setAlignment(Layout.Alignment.ALIGN_CENTER)
                     .setMaxLines(2)
                     .build()
-                val textY = capTop + ((captionBoxH - layout.height) / 2f).coerceAtLeast(2f)
+                val textY = capTop + ((captionBoxH - layout.height) / 2f).coerceAtLeast(1f)
                 canvas.save()
-                canvas.translate(capLeft + 4f, textY)
+                canvas.translate(capLeft + 3f, textY)
                 layout.draw(canvas)
                 canvas.restore()
             }
@@ -418,9 +404,10 @@ object PdfReportGenerator {
         startIndex: Int,
         startY: Float,
         contentWidth: Float,
-        availableHeight: Float
+        availableHeight: Float,
+        photoOrientation: PhotoOrientationMode
     ) {
-        val headerH = 20f
+        val headerH = 19f
         val colW = contentWidth / 2f
         val headerBg = Paint().apply { color = Color.parseColor("#F5F5F7"); style = Paint.Style.FILL }
         val borderPaint = Paint().apply { color = Color.parseColor("#94A3B8"); style = Paint.Style.STROKE; strokeWidth = 0.7f }
@@ -437,7 +424,7 @@ object PdfReportGenerator {
         }
         val capBody = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
             color = Color.parseColor("#334155")
-            textSize = 7.5f
+            textSize = 7.4f
         }
 
         canvas.drawRect(MARGIN_H, startY, MARGIN_H + colW, startY + headerH, headerBg)
@@ -449,7 +436,7 @@ object PdfReportGenerator {
         canvas.drawRect(rightX, startY, rightX + colW, startY + headerH, borderPaint)
         canvas.drawText("SESUDAH PERBAIKAN (AFTER)", rightX + colW / 2f, startY + 13f, headText)
 
-        val rowH = ((availableHeight - headerH) / 3f).coerceAtLeast(110f)
+        val rowH = ((availableHeight - headerH) / 3f).coerceAtLeast(105f)
 
         pairs.forEachIndexed { idx, (before, after) ->
             val top = startY + headerH + idx * rowH
@@ -459,25 +446,26 @@ object PdfReportGenerator {
                 canvas.drawRect(x, top, x + colW, top + rowH, borderPaint)
                 if (photo != null) {
                     val hasNote = photo.note.isNotBlank()
-                    val textReserve = if (hasNote) 36f else 18f
-                    val photoRect = RectF(x + 6f, top + 6f, x + colW - 6f, top + rowH - textReserve)
-                    drawBitmapFitCenter(canvas, photo.filePath, photoRect, maxDecode = 900)
+                    val textReserve = if (hasNote) 30f else 15f
+                    val rawRect = RectF(x + 5f, top + 5f, x + colW - 5f, top + rowH - textReserve)
+                    val framedRect = computeOrientedRect(rawRect, photoOrientation)
+                    drawBitmapCenterCrop(canvas, photo.filePath, framedRect, maxDecode = 900)
 
                     val locLine = buildString {
                         append("$num. ")
                         if (photo.asLocation.isNotBlank()) append("${photo.asLocation} ")
                         append("[${photo.status}]")
                     }
-                    canvas.drawText(locLine.take(44), x + 8f, top + rowH - textReserve + 12f, capTitle)
+                    canvas.drawText(locLine.take(44), x + 5f, top + rowH - textReserve + 10f, capTitle)
 
                     if (hasNote) {
                         val layout = StaticLayout.Builder
-                            .obtain(photo.note.trim(), 0, photo.note.trim().length, capBody, (colW - 16f).toInt().coerceAtLeast(20))
+                            .obtain(photo.note.trim(), 0, photo.note.trim().length, capBody, (colW - 10f).toInt().coerceAtLeast(20))
                             .setAlignment(Layout.Alignment.ALIGN_NORMAL)
                             .setMaxLines(2)
                             .build()
                         canvas.save()
-                        canvas.translate(x + 8f, top + rowH - textReserve + 16f)
+                        canvas.translate(x + 5f, top + rowH - textReserve + 13f)
                         layout.draw(canvas)
                         canvas.restore()
                     }
@@ -486,6 +474,68 @@ object PdfReportGenerator {
                 }
             }
         }
+    }
+
+    /**
+     * Menghitung kotak foto proporsional sesuai pilihan orientasi:
+     * - LANDSCAPE (Default): Rasio 4:3 horizontal (rapi & profesional untuk dokumentasi proyek)
+     * - PORTRAIT: Rasio 3:4 vertikal
+     */
+    private fun computeOrientedRect(area: RectF, mode: PhotoOrientationMode): RectF {
+        val targetRatio = when (mode) {
+            PhotoOrientationMode.LANDSCAPE -> 4f / 3f
+            PhotoOrientationMode.PORTRAIT -> 3f / 4f
+        }
+        val areaW = area.width()
+        val areaH = area.height()
+        val areaRatio = areaW / areaH.coerceAtLeast(1f)
+
+        return if (areaRatio > targetRatio) {
+            val w = areaH * targetRatio
+            val left = area.left + (areaW - w) / 2f
+            RectF(left, area.top, left + w, area.bottom)
+        } else {
+            val h = areaW / targetRatio
+            val top = area.top + (areaH - h) / 2f
+            RectF(area.left, top, area.right, top + h)
+        }
+    }
+
+    /**
+     * Menggambar foto ke dalam targetRect dengan Center-Crop (tanpa distorsi/gepeng)
+     * sehingga foto Landscape tetap tampil Landscape yang tajam dan seragam.
+     */
+    private fun drawBitmapCenterCrop(canvas: Canvas, filePath: String, targetRect: RectF, maxDecode: Int) {
+        val file = File(filePath)
+        if (!file.exists() || file.length() == 0L) return
+
+        val opts = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        BitmapFactory.decodeFile(filePath, opts)
+        if (opts.outWidth <= 0 || opts.outHeight <= 0) return
+
+        var sample = 1
+        while (opts.outWidth / sample > maxDecode || opts.outHeight / sample > maxDecode) {
+            sample *= 2
+        }
+        val bmp = BitmapFactory.decodeFile(filePath, BitmapFactory.Options().apply { inSampleSize = sample }) ?: return
+
+        val bmpW = bmp.width.toFloat()
+        val bmpH = bmp.height.toFloat()
+        val bmpRatio = bmpW / bmpH
+        val dstRatio = targetRect.width() / targetRect.height()
+
+        val srcRect = if (bmpRatio > dstRatio) {
+            val cropW = (bmpH * dstRatio).toInt()
+            val left = ((bmp.width - cropW) / 2).coerceAtLeast(0)
+            Rect(left, 0, (left + cropW).coerceAtMost(bmp.width), bmp.height)
+        } else {
+            val cropH = (bmpW / dstRatio).toInt()
+            val top = ((bmp.height - cropH) / 2).coerceAtLeast(0)
+            Rect(0, top, bmp.width, (top + cropH).coerceAtMost(bmp.height))
+        }
+
+        canvas.drawBitmap(bmp, srcRect, targetRect, Paint(Paint.FILTER_BITMAP_FLAG))
+        bmp.recycle()
     }
 
     private fun drawBitmapFitCenter(canvas: Canvas, filePath: String, targetRect: RectF, maxDecode: Int) {
@@ -543,22 +593,22 @@ object PdfReportGenerator {
             textAlign = Paint.Align.CENTER
         }
 
-        val boxH = 78f
+        val boxH = 76f
         canvas.drawRect(MARGIN_H, topY, MARGIN_H + contentWidth, topY + boxH, borderPaint)
         canvas.drawLine(MARGIN_H + colW, topY, MARGIN_H + colW, topY + boxH, borderPaint)
 
         val leftCx = MARGIN_H + colW / 2f
         val rightCx = MARGIN_H + colW + colW / 2f
 
-        canvas.drawText("Diperiksa Oleh,", leftCx, topY + 13f, labelPaint)
-        canvas.drawText("Quality Control (Kontraktor)", leftCx, topY + 24f, boldPaint)
-        canvas.drawText(config.qcName.ifBlank { "____________________" }, leftCx, topY + 62f, boldPaint)
-        canvas.drawText(dateStr, leftCx, topY + 72f, labelPaint)
+        canvas.drawText("Diperiksa Oleh,", leftCx, topY + 12f, labelPaint)
+        canvas.drawText("Quality Control (Kontraktor)", leftCx, topY + 23f, boldPaint)
+        canvas.drawText(config.qcName.ifBlank { "____________________" }, leftCx, topY + 60f, boldPaint)
+        canvas.drawText(dateStr, leftCx, topY + 70f, labelPaint)
 
-        canvas.drawText("Disetujui Oleh,", rightCx, topY + 13f, labelPaint)
-        canvas.drawText("Konsultan Pengawas / MK", rightCx, topY + 24f, boldPaint)
-        canvas.drawText(config.mkName.ifBlank { "____________________" }, rightCx, topY + 62f, boldPaint)
-        canvas.drawText(dateStr, rightCx, topY + 72f, labelPaint)
+        canvas.drawText("Disetujui Oleh,", rightCx, topY + 12f, labelPaint)
+        canvas.drawText("Konsultan Pengawas / MK", rightCx, topY + 23f, boldPaint)
+        canvas.drawText(config.mkName.ifBlank { "____________________" }, rightCx, topY + 60f, boldPaint)
+        canvas.drawText(dateStr, rightCx, topY + 70f, labelPaint)
     }
 
     private fun drawFooter(
@@ -573,7 +623,7 @@ object PdfReportGenerator {
             textSize = 7.2f
         }
         val rightPaint = TextPaint(footerPaint).apply { textAlign = Paint.Align.RIGHT }
-        val y = PAGE_HEIGHT - 14f
+        val y = PAGE_HEIGHT - 12f
         if (includeWatermark) {
             canvas.drawText("Dicetak otomatis via CamQC", MARGIN_H, y, footerPaint)
         }

@@ -49,6 +49,7 @@ fun SettingsScreen(
 
     var showProject by remember { mutableStateOf(PrefsManager.getShowProject(context)) }
     var showGps by remember { mutableStateOf(PrefsManager.getShowGps(context)) }
+    var showWmLogo by remember { mutableStateOf(PrefsManager.getShowWatermarkLogo(context)) }
     var wmPos by remember { mutableStateOf(PrefsManager.getWatermarkPosition(context)) }
 
     var logoOwner by remember { mutableStateOf(PrefsManager.getLogoOwnerPath(context)) }
@@ -276,6 +277,26 @@ fun SettingsScreen(
                             onCheckedChange = {
                                 showGps = it
                                 PrefsManager.setShowGps(context, it)
+                            }
+                        )
+                    }
+
+                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text("Tampilkan Logo di Foto", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurface)
+                            Text("Menempelkan logo kop di pojok kanan atas foto", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                        Switch(
+                            checked = showWmLogo,
+                            onCheckedChange = {
+                                showWmLogo = it
+                                PrefsManager.setShowWatermarkLogo(context, it)
                             }
                         )
                     }

@@ -14,6 +14,9 @@ interface QcDao {
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insertProject(project: ProjectEntity): Long
 
+    @Update
+    suspend fun updateProject(project: ProjectEntity)
+
     @Delete
     suspend fun deleteProject(project: ProjectEntity)
 
@@ -25,6 +28,9 @@ interface QcDao {
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insertGroup(group: InspectionGroupEntity): Long
+
+    @Update
+    suspend fun updateGroup(group: InspectionGroupEntity)
 
     @Delete
     suspend fun deleteGroup(group: InspectionGroupEntity)

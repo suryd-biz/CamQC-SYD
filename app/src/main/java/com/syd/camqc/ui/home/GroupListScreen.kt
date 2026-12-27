@@ -44,6 +44,7 @@ fun GroupListScreen(
     var selectedType by remember { mutableStateOf("Semua") }
     var showAddDialog by remember { mutableStateOf(false) }
     var groupToDelete by remember { mutableStateOf<InspectionGroupEntity?>(null) }
+    var groupToEdit by remember { mutableStateOf<InspectionGroupEntity?>(null) }
 
     val filteredGroups = if (selectedType == "Semua") {
         allGroups
@@ -197,6 +198,13 @@ fun GroupListScreen(
                                         color = MaterialTheme.colorScheme.onSurface
                                     )
                                 }
+                                IconButton(onClick = { groupToEdit = group }) {
+                                    Icon(
+                                        Icons.Default.Edit,
+                                        contentDescription = "Edit Item",
+                                        tint = MaterialTheme.colorScheme.primary
+                                    )
+                                }
                                 IconButton(onClick = { groupToDelete = group }) {
                                     Icon(
                                         Icons.Default.DeleteOutline,
@@ -325,6 +333,69 @@ fun GroupListScreen(
             },
             dismissButton = {
                 TextButton(onClick = { groupToDelete = null }) {
+                    Text("Batal", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+            }
+        )
+    }
+
+    groupToEdit?.let { grp ->
+        var editItemName by remember(grp.id) { mutableStateOf(grp.itemName) }
+        var editWorkType by remember(grp.id) { mutableStateOf(grp.division) }
+        AlertDialog(
+            onDismissRequest = { groupToEdit = null },
+            containerColor = MaterialTheme.colorScheme.surface,
+            titleContentColor = MaterialTheme.colorScheme.onSurface,
+            textContentColor = MaterialTheme.colorScheme.onSurface,
+            shape = AppleShapes.Card,
+            title = { Text("Edit Item Pekerjaan", style = MaterialTheme.typography.titleLarge) },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Text(
+                        "Jenis Pekerjaan:",
+                        style = MaterialTheme.typography.labelLarge,
+                        color = MaterialTheme.colorScheme.onSurface
+                    )
+                    Row(
+                        modifier = Modifier.horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        WORK_TYPES.forEach { wt ->
+                            FilterChip(
+                                selected = editWorkType == wt,
+                                onClick = { editWorkType = wt },
+                                label = { Text(wt, style = MaterialTheme.typography.labelMedium) },
+                                shape = AppleShapes.Pill,
+                                colors = appleFilterChipColors()
+                            )
+                        }
+                    }
+                    OutlinedTextField(
+                        value = editItemName,
+                        onValueChange = { editItemName = it },
+                        label = { Text("Nama Kegiatan / Item") },
+                        singleLine = true,
+                        colors = appleOutlinedFieldColors(),
+                        shape = AppleShapes.Medium,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                }
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        if (editItemName.isNotBlank()) {
+                            scope.launch {
+                                dao.updateGroup(grp.copy(division = editWorkType, itemName = editItemName.trim()))
+                            }
+                            groupToEdit = null
+                        }
+                    },
+                    shape = AppleShapes.Pill
+                ) { Text("Simpan", fontWeight = FontWeight.SemiBold) }
+            },
+            dismissButton = {
+                TextButton(onClick = { groupToEdit = null }) {
                     Text("Batal", color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
             }

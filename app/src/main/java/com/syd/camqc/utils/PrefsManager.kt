@@ -35,6 +35,11 @@ object PrefsManager {
         prefs(context).edit().putBoolean("wm_show_project", show).apply()
     }
 
+    fun getShowWatermarkLogo(context: Context): Boolean = prefs(context).getBoolean("wm_show_logo", true)
+    fun setShowWatermarkLogo(context: Context, show: Boolean) {
+        prefs(context).edit().putBoolean("wm_show_logo", show).apply()
+    }
+
     fun getWatermarkPosition(context: Context): WatermarkPosition =
         WatermarkPosition.fromKey(prefs(context).getString("wm_position", WatermarkPosition.BOTTOM_LEFT.key))
 
@@ -42,7 +47,7 @@ object PrefsManager {
         prefs(context).edit().putString("wm_position", pos.key).apply()
     }
 
-    // 3 Logos for Kop Surat: Owner (Left), Konsultan MK (Center), Kontraktor (Right)
+    // 3 Logos for Kop Surat & Photo Watermark: Owner (Left), Konsultan MK (Center), Kontraktor (Right)
     fun getLogoOwnerPath(context: Context): String? = prefs(context).getString("logo_left_path", null)
     fun setLogoOwnerPath(context: Context, path: String?) {
         prefs(context).edit().putString("logo_left_path", path).apply()

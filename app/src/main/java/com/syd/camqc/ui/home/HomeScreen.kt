@@ -42,6 +42,7 @@ fun HomeScreen(
 
     var showAddDialog by remember { mutableStateOf(false) }
     var projectToDelete by remember { mutableStateOf<ProjectEntity?>(null) }
+    var projectToEdit by remember { mutableStateOf<ProjectEntity?>(null) }
     var backPressedTime by remember { mutableLongStateOf(0L) }
 
     BackHandler {
@@ -233,6 +234,13 @@ fun HomeScreen(
                                         )
                                     }
                                 }
+                                IconButton(onClick = { projectToEdit = project }) {
+                                    Icon(
+                                        imageVector = Icons.Default.Edit,
+                                        contentDescription = "Edit Proyek",
+                                        tint = MaterialTheme.colorScheme.primary
+                                    )
+                                }
                                 IconButton(onClick = { projectToDelete = project }) {
                                     Icon(
                                         imageVector = Icons.Default.DeleteOutline,
@@ -336,6 +344,59 @@ fun HomeScreen(
             },
             dismissButton = {
                 TextButton(onClick = { projectToDelete = null }) {
+                    Text("Batal", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+            }
+        )
+    }
+
+    projectToEdit?.let { proj ->
+        var editName by remember(proj.id) { mutableStateOf(proj.name) }
+        var editLocation by remember(proj.id) { mutableStateOf(proj.location) }
+        AlertDialog(
+            onDismissRequest = { projectToEdit = null },
+            containerColor = MaterialTheme.colorScheme.surface,
+            titleContentColor = MaterialTheme.colorScheme.onSurface,
+            textContentColor = MaterialTheme.colorScheme.onSurface,
+            shape = AppleShapes.Card,
+            title = { Text("Edit Proyek", style = MaterialTheme.typography.titleLarge) },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    OutlinedTextField(
+                        value = editName,
+                        onValueChange = { editName = it },
+                        label = { Text("Nama Proyek") },
+                        singleLine = true,
+                        colors = appleOutlinedFieldColors(),
+                        shape = AppleShapes.Medium,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    OutlinedTextField(
+                        value = editLocation,
+                        onValueChange = { editLocation = it },
+                        label = { Text("Lokasi / Site") },
+                        singleLine = true,
+                        colors = appleOutlinedFieldColors(),
+                        shape = AppleShapes.Medium,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                }
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        if (editName.isNotBlank()) {
+                            scope.launch {
+                                dao.updateProject(proj.copy(name = editName.trim(), location = editLocation.trim()))
+                            }
+                            projectToEdit = null
+                        }
+                    },
+                    shape = AppleShapes.Pill
+                ) { Text("Simpan", fontWeight = FontWeight.SemiBold) }
+            },
+            dismissButton = {
+                TextButton(onClick = { projectToEdit = null }) {
                     Text("Batal", color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
             }

@@ -24,10 +24,6 @@ object WatermarkProcessor {
 
     private const val MAX_OUTPUT_DIMENSION = 1600
 
-    /**
-     * Memproses foto dengan OOM-safe downsampling, koreksi EXIF, stempel QC,
-     * dan atomic file commit (.tmp -> .jpg) sehingga tidak ada foto korup/terlewat.
-     */
     fun processAndSave(
         context: Context,
         rawPhotoFile: File,
@@ -48,7 +44,6 @@ object WatermarkProcessor {
             ExifInterface.ORIENTATION_NORMAL
         }
 
-        // 1. Decode OOM-safe menggunakan inSampleSize sebelum masuk memori
         val boundsOpts = BitmapFactory.Options().apply { inJustDecodeBounds = true }
         BitmapFactory.decodeFile(rawPhotoFile.absolutePath, boundsOpts)
         val rawW = boundsOpts.outWidth
@@ -71,11 +66,9 @@ object WatermarkProcessor {
         val decodedBitmap = BitmapFactory.decodeFile(rawPhotoFile.absolutePath, decodeOpts)
             ?: throw IllegalStateException("Gagal mendekode file foto")
 
-        // 2. Rotasi sesuai EXIF
         val rotatedBitmap = rotateBitmap(decodedBitmap, orientation)
         if (rotatedBitmap !== decodedBitmap) decodedBitmap.recycle()
 
-        // 3. Resize presisi ke max 1600px agar tajam & ringan
         val scaledBitmap = scaleBitmapMax(rotatedBitmap, MAX_OUTPUT_DIMENSION)
         if (scaledBitmap !== rotatedBitmap) rotatedBitmap.recycle()
 
@@ -87,10 +80,11 @@ object WatermarkProcessor {
             copy
         }
 
-        // 4. Tempelkan Watermark QC
         drawQcWatermark(context, mutableBitmap, data)
+        if (PrefsManager.getShowWatermarkLogo(context)) {
+            drawLogoStripWatermark(context, mutableBitmap)
+        }
 
-        // 5. Atomic Write (.tmp -> renameTo .jpg) agar file 100% utuh
         val baseDir = context.getExternalFilesDir(Environment.DIRECTORY_PICTURES) ?: context.filesDir
         val targetDir = File(baseDir, "CamQC/P${projectId}/G${groupId}")
         if (!targetDir.exists()) targetDir.mkdirs()
@@ -116,9 +110,65 @@ object WatermarkProcessor {
             throw IllegalStateException("Verifikasi file hasil gagal")
         }
 
-        // Hapus file raw hanya setelah file final terverifikasi aman
         rawPhotoFile.delete()
         return finalFile
+    }
+
+    /**
+     * Menempelkan strip logo putih bersih di pojok kanan atas foto (seperti CamSYD & standar proyek).
+     * Otomatis menyesuaikan jika 1, 2, atau 3 logo (Owner, Konsultan MK, Kontraktor) diisi di Pengaturan.
+     */
+    private fun drawLogoStripWatermark(context: Context, bitmap: Bitmap) {
+        val paths = listOfNotNull(
+            PrefsManager.getLogoOwnerPath(context),
+            PrefsManager.getLogoConsultantPath(context),
+            PrefsManager.getLogoContractorPath(context)
+        ).filter { File(it).let { f -> f.exists() && f.length() > 0L } }
+
+        if (paths.isEmpty()) return
+
+        val loadedLogos = paths.mapNotNull { path ->
+            BitmapFactory.decodeFile(path)
+        }
+        if (loadedLogos.isEmpty()) return
+
+        val canvas = Canvas(bitmap)
+        val width = bitmap.width.toFloat()
+        val margin = width * 0.025f
+        val targetLogoH = (bitmap.height * 0.055f).coerceIn(36f, 84f)
+        val gap = targetLogoH * 0.25f
+        val padH = targetLogoH * 0.28f
+        val padV = targetLogoH * 0.16f
+
+        val scaledWidths = loadedLogos.map { bmp ->
+            val ratio = bmp.width.toFloat() / bmp.height.toFloat().coerceAtLeast(1f)
+            (targetLogoH * ratio).coerceAtMost(width * 0.22f)
+        }
+
+        val totalLogosW = scaledWidths.sum() + gap * (loadedLogos.size - 1)
+        val boxW = (totalLogosW + padH * 2).coerceAtMost(width - margin * 2)
+        val boxH = targetLogoH + padV * 2
+
+        val right = width - margin
+        val left = right - boxW
+        val top = margin
+        val bottom = top + boxH
+
+        val bgPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.argb(235, 255, 255, 255)
+            style = Paint.Style.FILL
+        }
+        canvas.drawRoundRect(RectF(left, top, right, bottom), 10f, 10f, bgPaint)
+
+        var curX = left + padH
+        val imgPaint = Paint(Paint.FILTER_BITMAP_FLAG)
+        loadedLogos.forEachIndexed { idx, bmp ->
+            val w = scaledWidths[idx]
+            val dst = RectF(curX, top + padV, curX + w, top + padV + targetLogoH)
+            canvas.drawBitmap(bmp, null, dst, imgPaint)
+            bmp.recycle()
+            curX += w + gap
+        }
     }
 
     private fun drawQcWatermark(context: Context, bitmap: Bitmap, data: WatermarkData) {
@@ -185,7 +235,6 @@ object WatermarkProcessor {
         val right = left + boxWidth
         val bottom = top + boxHeight
 
-        // Frosted Dark Tile translucent background + Action Blue accent bar
         val bgPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             color = Color.argb(180, 29, 29, 31)
             style = Paint.Style.FILL

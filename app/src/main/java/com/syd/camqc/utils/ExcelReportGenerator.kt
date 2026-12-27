@@ -113,8 +113,8 @@ object ExcelReportGenerator {
         // Metadata Rows
         var curRow = 3
         rowsSb.append("""    <row r="$curRow" ht="18" customHeight="1">
-      ${inlineCell("A$curRow", "Proyek", 2)}${inlineCell("B$curRow", ": ${project.name}", 3)}${inlineCell("C$curRow", "", 3)}
-      ${inlineCell("D$curRow", "Lokasi", 2)}${inlineCell("E$curRow", ": ${project.location}", 3)}${inlineCell("F$curRow", "", 3)}
+      ${inlineCell("A$curRow", "Proyek", 2)}${inlineCell("B$curRow", ": ${config.projectName.ifBlank { project.name }}", 3)}${inlineCell("C$curRow", "", 3)}
+      ${inlineCell("D$curRow", "Lokasi", 2)}${inlineCell("E$curRow", ": ${config.projectLocation.ifBlank { project.location }}", 3)}${inlineCell("F$curRow", "", 3)}
     </row>
 """)
         merges.addAll(listOf("B$curRow:C$curRow", "E$curRow:F$curRow"))
@@ -122,7 +122,7 @@ object ExcelReportGenerator {
 
         rowsSb.append("""    <row r="$curRow" ht="18" customHeight="1">
       ${inlineCell("A$curRow", "Hari / Tanggal", 2)}${inlineCell("B$curRow", ": $effectiveDate", 3)}${inlineCell("C$curRow", "", 3)}
-      ${inlineCell("D$curRow", "Kegiatan", 2)}${inlineCell("E$curRow", ": ${group.itemName}", 3)}${inlineCell("F$curRow", "", 3)}
+      ${inlineCell("D$curRow", "Kegiatan", 2)}${inlineCell("E$curRow", ": ${config.activityName.ifBlank { group.itemName }}", 3)}${inlineCell("F$curRow", "", 3)}
     </row>
 """)
         merges.addAll(listOf("B$curRow:C$curRow", "E$curRow:F$curRow"))
@@ -293,8 +293,8 @@ object ExcelReportGenerator {
         // Metadata
         var curRow = 3
         rowsSb.append("""    <row r="$curRow" ht="18" customHeight="1">
-      ${inlineCell("A$curRow", "Proyek", 2)}${inlineCell("B$curRow", "", 2)}${inlineCell("C$curRow", ": ${project.name}", 3)}${inlineCell("D$curRow", "", 3)}
-      ${inlineCell("E$curRow", "Lokasi", 2)}${inlineCell("F$curRow", ": ${project.location}", 3)}${inlineCell("G$curRow", "", 3)}${inlineCell("H$curRow", "", 3)}
+      ${inlineCell("A$curRow", "Proyek", 2)}${inlineCell("B$curRow", "", 2)}${inlineCell("C$curRow", ": ${config.projectName.ifBlank { project.name }}", 3)}${inlineCell("D$curRow", "", 3)}
+      ${inlineCell("E$curRow", "Lokasi", 2)}${inlineCell("F$curRow", ": ${config.projectLocation.ifBlank { project.location }}", 3)}${inlineCell("G$curRow", "", 3)}${inlineCell("H$curRow", "", 3)}
     </row>
 """)
         merges.addAll(listOf("A$curRow:B$curRow", "C$curRow:D$curRow", "F$curRow:H$curRow"))
@@ -302,7 +302,7 @@ object ExcelReportGenerator {
 
         rowsSb.append("""    <row r="$curRow" ht="18" customHeight="1">
       ${inlineCell("A$curRow", "Hari / Tanggal", 2)}${inlineCell("B$curRow", "", 2)}${inlineCell("C$curRow", ": $effectiveDate", 3)}${inlineCell("D$curRow", "", 3)}
-      ${inlineCell("E$curRow", "Kegiatan", 2)}${inlineCell("F$curRow", ": ${group.itemName} (${group.division})", 3)}${inlineCell("G$curRow", "", 3)}${inlineCell("H$curRow", "", 3)}
+      ${inlineCell("E$curRow", "Kegiatan", 2)}${inlineCell("F$curRow", ": ${config.activityName.ifBlank { group.itemName }} (${group.division})", 3)}${inlineCell("G$curRow", "", 3)}${inlineCell("H$curRow", "", 3)}
     </row>
 """)
         merges.addAll(listOf("A$curRow:B$curRow", "C$curRow:D$curRow", "F$curRow:H$curRow"))
