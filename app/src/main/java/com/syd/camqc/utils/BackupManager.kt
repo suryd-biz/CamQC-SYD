@@ -42,6 +42,13 @@ object BackupManager {
                 addDirectoryToZip(zos, photosDir, "photos")
             }
         }
+        // Simpan salinan ke folder publik Documents/CamQC/Backups/ agar aman & mudah disalin
+        PublicStorageHelper.saveDocumentToPublicDocuments(
+            context = context,
+            sourceFile = zipFile,
+            mimeType = "application/zip",
+            subFolder = "Backups"
+        )
         return zipFile
     }
 

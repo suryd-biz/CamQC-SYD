@@ -481,6 +481,12 @@ object ExcelReportGenerator {
                 }
             }
         }
+        // Simpan salinan ke folder publik Documents/CamQC/ agar mudah dibuka & disalin lewat File Manager
+        PublicStorageHelper.saveDocumentToPublicDocuments(
+            context = context,
+            sourceFile = outFile,
+            mimeType = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+        )
         return outFile
     }
 

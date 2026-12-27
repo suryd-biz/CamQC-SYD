@@ -110,6 +110,14 @@ object WatermarkProcessor {
             throw IllegalStateException("Verifikasi file hasil gagal")
         }
 
+        // Simpan salinan ke folder publik Pictures/CamQC/<Proyek>/<Kegiatan>/ agar mudah diakses File Manager & PC
+        PublicStorageHelper.savePhotoToPublicPictures(
+            context = context,
+            sourceFile = finalFile,
+            projectName = data.projectName,
+            itemName = data.itemName
+        )
+
         rawPhotoFile.delete()
         return finalFile
     }

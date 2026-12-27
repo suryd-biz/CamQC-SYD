@@ -174,6 +174,13 @@ object PdfReportGenerator {
 
         FileOutputStream(outFile).use { fos -> document.writeTo(fos) }
         document.close()
+
+        // Simpan salinan ke folder publik Documents/CamQC/ agar mudah dibuka & disalin lewat File Manager
+        PublicStorageHelper.saveDocumentToPublicDocuments(
+            context = context,
+            sourceFile = outFile,
+            mimeType = "application/pdf"
+        )
         return outFile
     }
 
