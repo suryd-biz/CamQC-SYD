@@ -5,7 +5,6 @@ import android.content.Intent
 import android.os.Environment
 import android.widget.Toast
 import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
@@ -27,6 +26,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
@@ -44,6 +44,11 @@ import kotlinx.coroutines.withContext
 import java.io.File
 import java.text.SimpleDateFormat
 import java.util.*
+
+private enum class PhotoSortOrder(val label: String) {
+    NEWEST("Terbaru"),
+    OLDEST("Terlama")
+}
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -72,7 +77,6 @@ fun ExportReportScreen(
         SimpleDateFormat("EEEE / dd MMMM yyyy", Locale("id", "ID")).format(Date())
     }
 
-    // Semua field kop laporan bisa diedit manual
     var editProjectName by remember(project) { mutableStateOf(project?.name.orEmpty()) }
     var editLocation by remember(project) { mutableStateOf(project?.location.orEmpty()) }
     var editActivity by remember(group) { mutableStateOf(group?.itemName.orEmpty()) }
@@ -91,6 +95,9 @@ fun ExportReportScreen(
 
     var selectedPdfLayout by remember { mutableStateOf(PdfLayoutMode.GRID_2X3) }
     var selectedPhotoOrientation by remember { mutableStateOf(PhotoOrientationMode.LANDSCAPE) }
+    val perPhotoOrientation = remember { mutableStateMapOf<Long, PhotoOrientationMode>() }
+    var selectedCompression by remember { mutableStateOf(PdfCompressionMode.SEIMBANG) }
+
     var selectedExcelFormat by remember(group) {
         mutableStateOf(
             if (group?.division.equals("Defect List", ignoreCase = true)) {
@@ -101,7 +108,7 @@ fun ExportReportScreen(
         )
     }
 
-    // MANUAL selection (kosong di awal, user memilih sesuai urutan yang diinginkan)
+    // Manual photo selection
     val selectedIds = remember { mutableStateListOf<Long>() }
     var showPhotoPickerModal by remember { mutableStateOf(false) }
 
@@ -112,8 +119,11 @@ fun ExportReportScreen(
 
     var isExporting by remember { mutableStateOf(false) }
 
-    // Daftar SEMUA file hasil export di folder Documents/CamQC
+    // Paginated Export History (5 items per page)
     var exportedFiles by remember { mutableStateOf<List<File>>(emptyList()) }
+    var historyPage by remember { mutableIntStateOf(0) }
+    val historyPageSize = 5
+
     fun refreshExportedFiles() {
         val dir = File(context.getExternalFilesDir(Environment.DIRECTORY_DOCUMENTS) ?: context.filesDir, "CamQC")
         exportedFiles = if (dir.exists()) {
@@ -122,6 +132,8 @@ fun ExportReportScreen(
                 ?.sortedByDescending { it.lastModified() }
                 ?: emptyList()
         } else emptyList()
+        val maxPage = ((exportedFiles.size - 1).coerceAtLeast(0)) / historyPageSize
+        if (historyPage > maxPage) historyPage = maxPage
     }
     LaunchedEffect(Unit) { refreshExportedFiles() }
 
@@ -141,6 +153,8 @@ fun ExportReportScreen(
             mkName = mkName.trim(),
             layoutMode = selectedPdfLayout,
             photoOrientation = selectedPhotoOrientation,
+            photoOrientations = perPhotoOrientation.toMap(),
+            compressionMode = selectedCompression,
             logoOwnerPath = PrefsManager.getLogoOwnerPath(context),
             logoConsultantPath = PrefsManager.getLogoConsultantPath(context),
             logoContractorPath = PrefsManager.getLogoContractorPath(context),
@@ -152,6 +166,7 @@ fun ExportReportScreen(
     Scaffold(
         containerColor = MaterialTheme.colorScheme.background,
         contentColor = MaterialTheme.colorScheme.onBackground,
+        contentWindowInsets = WindowInsets.safeDrawing,
         topBar = {
             Column {
                 TopAppBar(
@@ -160,12 +175,15 @@ fun ExportReportScreen(
                             Text(
                                 "Export Laporan",
                                 style = MaterialTheme.typography.titleLarge,
-                                color = MaterialTheme.colorScheme.onSurface
+                                color = MaterialTheme.colorScheme.onSurface,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
                             )
                             Text(
                                 "${selectedPhotos.size} dari ${allPhotos.size} foto dipilih",
                                 style = MaterialTheme.typography.labelMedium,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 1
                             )
                         }
                     },
@@ -191,10 +209,10 @@ fun ExportReportScreen(
                 .fillMaxSize()
                 .padding(padding)
                 .verticalScroll(rememberScrollState())
-                .padding(horizontal = 20.dp, vertical = 18.dp),
-            verticalArrangement = Arrangement.spacedBy(16.dp)
+                .padding(horizontal = 16.dp, vertical = 16.dp),
+            verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {
-            // Card 1: Identitas Kop Laporan (Semua field bisa diedit manual)
+            // Card 1: Identitas Kop Laporan
             Surface(
                 shape = AppleShapes.Card,
                 color = MaterialTheme.colorScheme.surface,
@@ -202,8 +220,8 @@ fun ExportReportScreen(
                 border = AppleHairlineBorder()
             ) {
                 Column(
-                    modifier = Modifier.padding(20.dp),
-                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                    modifier = Modifier.padding(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
                     Text(
                         "Identitas Kop Laporan",
@@ -282,7 +300,7 @@ fun ExportReportScreen(
                 }
             }
 
-            // Card 2: Pilih Foto (Manual + Pemilih Foto Full-Screen Virtualized untuk ratusan/ribuan foto)
+            // Card 2: Pilih Foto + Atur Posisi Satu-Satu (L/P)
             Surface(
                 shape = AppleShapes.Card,
                 color = MaterialTheme.colorScheme.surface,
@@ -290,34 +308,42 @@ fun ExportReportScreen(
                 border = AppleHairlineBorder()
             ) {
                 Column(
-                    modifier = Modifier.padding(20.dp),
-                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                    modifier = Modifier.padding(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Column {
+                        Column(modifier = Modifier.weight(1f)) {
                             Text(
                                 "Pilih Foto (${selectedPhotos.size}/${allPhotos.size})",
                                 style = MaterialTheme.typography.titleMedium,
-                                color = MaterialTheme.colorScheme.onSurface
+                                color = MaterialTheme.colorScheme.onSurface,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
                             )
                             Text(
-                                "Pilih manual sesuai urutan tampilan di laporan",
+                                "Ketuk badge L/P pada foto untuk ubah posisi satu-satu",
                                 style = MaterialTheme.typography.labelMedium,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
                         }
                         if (selectedIds.isNotEmpty()) {
-                            TextButton(onClick = { selectedIds.clear() }) {
+                            TextButton(onClick = {
+                                selectedIds.clear()
+                                perPhotoOrientation.clear()
+                            }) {
                                 Text("Reset", color = MaterialTheme.colorScheme.error)
                             }
                         }
                     }
 
-                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
                         Button(
                             onClick = { showPhotoPickerModal = true },
                             enabled = allPhotos.isNotEmpty(),
@@ -329,8 +355,8 @@ fun ExportReportScreen(
                             )
                         ) {
                             Icon(Icons.Default.PhotoLibrary, contentDescription = null, modifier = Modifier.size(18.dp))
-                            Spacer(modifier = Modifier.width(8.dp))
-                            Text("Pilih Foto (Grid)", style = MaterialTheme.typography.labelLarge)
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text("Pilih Foto (Grid)", style = MaterialTheme.typography.labelLarge, maxLines = 1)
                         }
 
                         OutlinedButton(
@@ -342,7 +368,7 @@ fun ExportReportScreen(
                             shape = AppleShapes.Pill,
                             border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline)
                         ) {
-                            Text("Semua", color = MaterialTheme.colorScheme.onSurface)
+                            Text("Semua", color = MaterialTheme.colorScheme.onSurface, maxLines = 1)
                         }
                     }
 
@@ -352,12 +378,12 @@ fun ExportReportScreen(
                             horizontalArrangement = Arrangement.spacedBy(10.dp)
                         ) {
                             selectedPhotos.forEachIndexed { idx, photo ->
+                                val curOrient = perPhotoOrientation[photo.id] ?: selectedPhotoOrientation
                                 Box(
                                     modifier = Modifier
-                                        .size(width = 112.dp, height = 84.dp)
+                                        .size(width = 116.dp, height = 88.dp)
                                         .clip(AppleShapes.Small)
                                         .border(1.5.dp, MaterialTheme.colorScheme.primary, AppleShapes.Small)
-                                        .clickable { selectedIds.remove(photo.id) }
                                 ) {
                                     AsyncImage(
                                         model = File(photo.filePath),
@@ -365,6 +391,7 @@ fun ExportReportScreen(
                                         contentScale = ContentScale.Crop,
                                         modifier = Modifier.fillMaxSize()
                                     )
+                                    // Nomor urut
                                     Surface(
                                         shape = AppleShapes.Pill,
                                         color = MaterialTheme.colorScheme.primary,
@@ -378,6 +405,48 @@ fun ExportReportScreen(
                                             modifier = Modifier.padding(horizontal = 6.dp, vertical = 1.dp)
                                         )
                                     }
+                                    // Tombol hapus dari pilihan
+                                    Surface(
+                                        shape = AppleShapes.Pill,
+                                        color = Color.Black.copy(alpha = 0.65f),
+                                        modifier = Modifier
+                                            .align(Alignment.TopEnd)
+                                            .padding(4.dp)
+                                            .clickable {
+                                                selectedIds.remove(photo.id)
+                                                perPhotoOrientation.remove(photo.id)
+                                            }
+                                    ) {
+                                        Icon(
+                                            Icons.Default.Close,
+                                            contentDescription = "Hapus",
+                                            tint = Color.White,
+                                            modifier = Modifier.padding(3.dp).size(14.dp)
+                                        )
+                                    }
+                                    // Tombol Toggle Posisi Satu-Satu (Landscape / Portrait)
+                                    Surface(
+                                        shape = AppleShapes.Pill,
+                                        color = Color.Black.copy(alpha = 0.72f),
+                                        modifier = Modifier
+                                            .align(Alignment.BottomEnd)
+                                            .padding(4.dp)
+                                            .clickable {
+                                                val next = if (curOrient == PhotoOrientationMode.LANDSCAPE) {
+                                                    PhotoOrientationMode.PORTRAIT
+                                                } else {
+                                                    PhotoOrientationMode.LANDSCAPE
+                                                }
+                                                perPhotoOrientation[photo.id] = next
+                                            }
+                                    ) {
+                                        Text(
+                                            text = if (curOrient == PhotoOrientationMode.LANDSCAPE) "Landscape" else "Portrait",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = Color.White,
+                                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                                        )
+                                    }
                                 }
                             }
                         }
@@ -385,7 +454,7 @@ fun ExportReportScreen(
                 }
             }
 
-            // Card 3: Layout PDF, Posisi Foto (Landscape/Portrait), & Format Excel
+            // Card 3: Layout PDF, Posisi Semua Foto, Kompresi PDF, & Format Excel
             Surface(
                 shape = AppleShapes.Card,
                 color = MaterialTheme.colorScheme.surface,
@@ -393,8 +462,8 @@ fun ExportReportScreen(
                 border = AppleHairlineBorder()
             ) {
                 Column(
-                    modifier = Modifier.padding(20.dp),
-                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                    modifier = Modifier.padding(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
                     Text("Layout PDF A4", style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurface)
                     Row(
@@ -414,7 +483,7 @@ fun ExportReportScreen(
 
                     HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
 
-                    Text("Posisi Foto (PDF)", style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurface)
+                    Text("Posisi Semua Foto (PDF)", style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurface)
                     Row(
                         modifier = Modifier.horizontalScroll(rememberScrollState()),
                         horizontalArrangement = Arrangement.spacedBy(8.dp)
@@ -422,8 +491,35 @@ fun ExportReportScreen(
                         PhotoOrientationMode.entries.forEach { orient ->
                             FilterChip(
                                 selected = selectedPhotoOrientation == orient,
-                                onClick = { selectedPhotoOrientation = orient },
+                                onClick = {
+                                    selectedPhotoOrientation = orient
+                                    // Terapkan ke semua foto (reset override individu)
+                                    perPhotoOrientation.clear()
+                                },
                                 label = { Text(orient.label, style = MaterialTheme.typography.labelMedium) },
+                                shape = AppleShapes.Pill,
+                                colors = appleFilterChipColors()
+                            )
+                        }
+                    }
+
+                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+
+                    Text("Kompresi Ukuran PDF", style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurface)
+                    Text(
+                        "Menekan ukuran file dari ~9 MB menjadi ~1–2 MB tanpa membuat foto pecah.",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    Row(
+                        modifier = Modifier.horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        PdfCompressionMode.entries.forEach { comp ->
+                            FilterChip(
+                                selected = selectedCompression == comp,
+                                onClick = { selectedCompression = comp },
+                                label = { Text(comp.label, style = MaterialTheme.typography.labelMedium) },
                                 shape = AppleShapes.Pill,
                                 colors = appleFilterChipColors()
                             )
@@ -450,7 +546,7 @@ fun ExportReportScreen(
                 }
             }
 
-            // Card 4: Opsi Tampilan Dokumen
+            // Card 4: Opsi Tambahan
             Surface(
                 shape = AppleShapes.Card,
                 color = MaterialTheme.colorScheme.surface,
@@ -458,8 +554,8 @@ fun ExportReportScreen(
                 border = AppleHairlineBorder()
             ) {
                 Column(
-                    modifier = Modifier.padding(20.dp),
-                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                    modifier = Modifier.padding(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
                     Text("Opsi Tambahan", style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurface)
 
@@ -468,7 +564,7 @@ fun ExportReportScreen(
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Column(modifier = Modifier.weight(1f)) {
+                        Column(modifier = Modifier.weight(1f).padding(end = 8.dp)) {
                             Text("Kolom Tanda Tangan", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurface)
                             Text("Diperiksa Oleh & Disetujui Oleh", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
@@ -476,7 +572,7 @@ fun ExportReportScreen(
                     }
 
                     if (includeSignature) {
-                        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             OutlinedTextField(
                                 value = qcName,
                                 onValueChange = { qcName = it },
@@ -505,7 +601,7 @@ fun ExportReportScreen(
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Column(modifier = Modifier.weight(1f)) {
+                        Column(modifier = Modifier.weight(1f).padding(end = 8.dp)) {
                             Text("Footer 'Dicetak otomatis...'", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurface)
                             Text("Aktifkan hanya jika diperlukan", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
@@ -517,7 +613,7 @@ fun ExportReportScreen(
             // Tombol Export PDF & Excel
             Row(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(12.dp)
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
             ) {
                 Button(
                     onClick = {
@@ -537,8 +633,9 @@ fun ExportReportScreen(
                                 val file = withContext(Dispatchers.IO) {
                                     PdfReportGenerator.generate(context, p, g, selectedPhotos, buildConfig())
                                 }
+                                historyPage = 0
                                 refreshExportedFiles()
-                                Toast.makeText(context, "PDF berhasil dibuat: ${file.name}", Toast.LENGTH_SHORT).show()
+                                Toast.makeText(context, "PDF siap (${file.length() / 1024} KB)", Toast.LENGTH_SHORT).show()
                             } catch (e: Exception) {
                                 Toast.makeText(context, "Gagal export PDF: ${e.message}", Toast.LENGTH_LONG).show()
                             } finally {
@@ -548,11 +645,11 @@ fun ExportReportScreen(
                     },
                     enabled = !isExporting && selectedPhotos.isNotEmpty() && pendingQueue == 0,
                     shape = AppleShapes.Pill,
-                    modifier = Modifier.weight(1f).height(50.dp)
+                    modifier = Modifier.weight(1f).height(48.dp)
                 ) {
                     Icon(Icons.Default.PictureAsPdf, contentDescription = null, modifier = Modifier.size(18.dp))
                     Spacer(modifier = Modifier.width(6.dp))
-                    Text("Export PDF", style = MaterialTheme.typography.labelLarge)
+                    Text("Export PDF", style = MaterialTheme.typography.labelLarge, maxLines = 1)
                 }
 
                 OutlinedButton(
@@ -573,8 +670,9 @@ fun ExportReportScreen(
                                 val file = withContext(Dispatchers.IO) {
                                     ExcelReportGenerator.generate(context, p, g, selectedPhotos, buildConfig(), selectedExcelFormat)
                                 }
+                                historyPage = 0
                                 refreshExportedFiles()
-                                Toast.makeText(context, "Excel (.xlsx) berhasil dibuat: ${file.name}", Toast.LENGTH_SHORT).show()
+                                Toast.makeText(context, "Excel siap (${file.length() / 1024} KB)", Toast.LENGTH_SHORT).show()
                             } catch (e: Exception) {
                                 Toast.makeText(context, "Gagal export Excel: ${e.message}", Toast.LENGTH_LONG).show()
                             } finally {
@@ -585,12 +683,12 @@ fun ExportReportScreen(
                     enabled = !isExporting && selectedPhotos.isNotEmpty() && pendingQueue == 0,
                     shape = AppleShapes.Pill,
                     border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary),
-                    modifier = Modifier.weight(1f).height(50.dp),
+                    modifier = Modifier.weight(1f).height(48.dp),
                     colors = ButtonDefaults.outlinedButtonColors(contentColor = MaterialTheme.colorScheme.primary)
                 ) {
                     Icon(Icons.Default.TableChart, contentDescription = null, modifier = Modifier.size(18.dp))
                     Spacer(modifier = Modifier.width(6.dp))
-                    Text("Export Excel", style = MaterialTheme.typography.labelLarge)
+                    Text("Export Excel", style = MaterialTheme.typography.labelLarge, maxLines = 1)
                 }
             }
 
@@ -602,23 +700,27 @@ fun ExportReportScreen(
                 ) {
                     CircularProgressIndicator(modifier = Modifier.size(20.dp), strokeWidth = 2.dp)
                     Spacer(modifier = Modifier.width(10.dp))
-                    Text("Menyusun laporan...", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onBackground)
+                    Text("Menyusun & mengompresi laporan...", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onBackground)
                 }
             }
 
-            // Card 5: Riwayat SEMUA Laporan yang Sudah Di-export
+            // Card 5: Riwayat Laporan dengan Pagination (5 item / halaman)
             Surface(
                 shape = AppleShapes.Card,
                 color = MaterialTheme.colorScheme.surface,
                 contentColor = MaterialTheme.colorScheme.onSurface,
                 border = AppleHairlineBorder()
             ) {
+                val totalPages = maxOf(1, (exportedFiles.size + historyPageSize - 1) / historyPageSize)
+                val safePage = historyPage.coerceIn(0, totalPages - 1)
+                val pageItems = exportedFiles.drop(safePage * historyPageSize).take(historyPageSize)
+
                 Column(
-                    modifier = Modifier.padding(20.dp),
-                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                    modifier = Modifier.padding(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
                     Text(
-                        "Riwayat Laporan Ter-export (${exportedFiles.size})",
+                        "Riwayat Laporan (${exportedFiles.size})",
                         style = MaterialTheme.typography.titleMedium,
                         color = MaterialTheme.colorScheme.onSurface
                     )
@@ -630,7 +732,7 @@ fun ExportReportScreen(
                         )
                     } else {
                         val fmtDate = remember { SimpleDateFormat("dd/MM/yy HH:mm", Locale("id", "ID")) }
-                        exportedFiles.forEachIndexed { idx, file ->
+                        pageItems.forEachIndexed { idx, file ->
                             val isPdf = file.name.endsWith(".pdf", true)
                             val mime = if (isPdf) "application/pdf" else "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
                             if (idx > 0) HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
@@ -642,34 +744,69 @@ fun ExportReportScreen(
                                     imageVector = if (isPdf) Icons.Default.PictureAsPdf else Icons.Default.TableChart,
                                     contentDescription = null,
                                     tint = MaterialTheme.colorScheme.primary,
-                                    modifier = Modifier.size(24.dp)
+                                    modifier = Modifier.size(22.dp)
                                 )
-                                Spacer(modifier = Modifier.width(12.dp))
+                                Spacer(modifier = Modifier.width(10.dp))
                                 Column(modifier = Modifier.weight(1f)) {
                                     Text(
                                         text = file.name,
                                         style = MaterialTheme.typography.bodyMedium,
                                         fontWeight = FontWeight.SemiBold,
                                         color = MaterialTheme.colorScheme.onSurface,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                    val sizeKb = file.length() / 1024
+                                    val sizeText = if (sizeKb >= 1024) String.format(Locale.US, "%.2f MB", sizeKb / 1024f) else "$sizeKb KB"
+                                    Text(
+                                        text = "$sizeText • ${fmtDate.format(Date(file.lastModified()))}",
+                                        style = MaterialTheme.typography.labelMedium,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
                                         maxLines = 1
                                     )
-                                    Text(
-                                        text = "${file.length() / 1024} KB • ${fmtDate.format(Date(file.lastModified()))}",
-                                        style = MaterialTheme.typography.labelMedium,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                                    )
                                 }
-                                IconButton(onClick = { openFile(context, file, mime) }) {
-                                    Icon(Icons.Default.OpenInNew, contentDescription = "Buka", tint = MaterialTheme.colorScheme.primary)
+                                IconButton(onClick = { openFile(context, file, mime) }, modifier = Modifier.size(36.dp)) {
+                                    Icon(Icons.Default.OpenInNew, contentDescription = "Buka", tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(19.dp))
                                 }
-                                IconButton(onClick = { shareFile(context, file, mime) }) {
-                                    Icon(Icons.Default.Share, contentDescription = "Bagikan", tint = MaterialTheme.colorScheme.onSurface)
+                                IconButton(onClick = { shareFile(context, file, mime) }, modifier = Modifier.size(36.dp)) {
+                                    Icon(Icons.Default.Share, contentDescription = "Bagikan", tint = MaterialTheme.colorScheme.onSurface, modifier = Modifier.size(19.dp))
                                 }
                                 IconButton(onClick = {
                                     file.delete()
                                     refreshExportedFiles()
-                                }) {
-                                    Icon(Icons.Default.DeleteOutline, contentDescription = "Hapus", tint = MaterialTheme.colorScheme.error)
+                                }, modifier = Modifier.size(36.dp)) {
+                                    Icon(Icons.Default.DeleteOutline, contentDescription = "Hapus", tint = MaterialTheme.colorScheme.error, modifier = Modifier.size(19.dp))
+                                }
+                            }
+                        }
+
+                        if (totalPages > 1) {
+                            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                OutlinedButton(
+                                    onClick = { if (safePage > 0) historyPage = safePage - 1 },
+                                    enabled = safePage > 0,
+                                    shape = AppleShapes.Pill,
+                                    contentPadding = PaddingValues(horizontal = 14.dp, vertical = 4.dp)
+                                ) {
+                                    Text("Sebelumnya", style = MaterialTheme.typography.labelMedium)
+                                }
+                                Text(
+                                    text = "Hal ${safePage + 1} / $totalPages",
+                                    style = MaterialTheme.typography.labelLarge,
+                                    color = MaterialTheme.colorScheme.onSurface
+                                )
+                                OutlinedButton(
+                                    onClick = { if (safePage < totalPages - 1) historyPage = safePage + 1 },
+                                    enabled = safePage < totalPages - 1,
+                                    shape = AppleShapes.Pill,
+                                    contentPadding = PaddingValues(horizontal = 14.dp, vertical = 4.dp)
+                                ) {
+                                    Text("Berikutnya", style = MaterialTheme.typography.labelMedium)
                                 }
                             }
                         }
@@ -677,11 +814,10 @@ fun ExportReportScreen(
                 }
             }
 
-            Spacer(modifier = Modifier.height(28.dp))
+            Spacer(modifier = Modifier.height(20.dp))
         }
     }
 
-    // Full-Screen Virtualized Photo Picker Modal (Smooth untuk 1000+ foto!)
     if (showPhotoPickerModal) {
         PhotoPickerFullScreenDialog(
             allPhotos = allPhotos,
@@ -720,10 +856,11 @@ private fun PhotoPickerFullScreenDialog(
 ) {
     var searchQuery by remember { mutableStateOf("") }
     var statusFilter by remember { mutableStateOf("Semua") }
+    var sortOrder by remember { mutableStateOf(PhotoSortOrder.NEWEST) }
     val statusOptions = listOf("Semua", "Progress", "Before", "After", "Approved")
 
-    val filteredPhotos = remember(allPhotos, searchQuery, statusFilter) {
-        allPhotos.filter { photo ->
+    val filteredPhotos = remember(allPhotos, searchQuery, statusFilter, sortOrder) {
+        val base = allPhotos.filter { photo ->
             val matchStatus = statusFilter == "Semua" || photo.status.equals(statusFilter, ignoreCase = true)
             val q = searchQuery.trim().lowercase(Locale.ROOT)
             val matchQuery = q.isEmpty() ||
@@ -731,102 +868,100 @@ private fun PhotoPickerFullScreenDialog(
                 photo.note.lowercase(Locale.ROOT).contains(q)
             matchStatus && matchQuery
         }
+        when (sortOrder) {
+            PhotoSortOrder.NEWEST -> base.sortedByDescending { it.timestamp }
+            PhotoSortOrder.OLDEST -> base.sortedBy { it.timestamp }
+        }
     }
 
     Dialog(
         onDismissRequest = onDismiss,
-        properties = DialogProperties(usePlatformDefaultWidth = false)
+        properties = DialogProperties(
+            usePlatformDefaultWidth = false,
+            decorFitsSystemWindows = false
+        )
     ) {
-        Scaffold(
-            containerColor = MaterialTheme.colorScheme.background,
-            contentColor = MaterialTheme.colorScheme.onBackground,
-            topBar = {
-                Column {
-                    TopAppBar(
-                        title = {
-                            Text(
-                                "Pilih Foto (${selectedIds.size} dipilih)",
-                                style = MaterialTheme.typography.titleMedium,
-                                color = MaterialTheme.colorScheme.onSurface
-                            )
-                        },
-                        navigationIcon = {
-                            IconButton(onClick = onDismiss) {
-                                Icon(Icons.Default.Close, contentDescription = "Tutup", tint = MaterialTheme.colorScheme.onSurface)
-                            }
-                        },
-                        actions = {
-                            TextButton(onClick = {
-                                if (selectedIds.size == filteredPhotos.size && filteredPhotos.isNotEmpty()) {
-                                    selectedIds.clear()
-                                } else {
-                                    filteredPhotos.reversed().forEach { p ->
-                                        if (!selectedIds.contains(p.id)) selectedIds.add(p.id)
-                                    }
-                                }
-                            }) {
-                                Text("Pilih Filter", color = MaterialTheme.colorScheme.primary)
-                            }
-                        },
-                        colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.surface)
-                    )
-                    HorizontalDivider(color = MaterialTheme.colorScheme.outline)
-                }
-            },
-            bottomBar = {
-                Surface(
-                    color = MaterialTheme.colorScheme.surface,
-                    border = AppleHairlineBorder()
-                ) {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .navigationBarsPadding()
-                            .padding(horizontal = 20.dp, vertical = 12.dp),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
+        Surface(
+            modifier = Modifier
+                .fillMaxSize()
+                .systemBarsPadding(),
+            color = MaterialTheme.colorScheme.background,
+            contentColor = MaterialTheme.colorScheme.onBackground
+        ) {
+            Column(modifier = Modifier.fillMaxSize()) {
+                // Responsive Top Bar
+                TopAppBar(
+                    title = {
                         Text(
-                            "${selectedIds.size} foto dipilih",
+                            "Pilih Foto (${selectedIds.size})",
                             style = MaterialTheme.typography.titleMedium,
-                            color = MaterialTheme.colorScheme.onSurface
+                            color = MaterialTheme.colorScheme.onSurface,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
                         )
-                        Button(
-                            onClick = onDismiss,
-                            shape = AppleShapes.Pill,
-                            contentPadding = PaddingValues(horizontal = 28.dp, vertical = 10.dp)
-                        ) {
-                            Text("Selesai", style = MaterialTheme.typography.labelLarge)
+                    },
+                    navigationIcon = {
+                        IconButton(onClick = onDismiss) {
+                            Icon(Icons.Default.Close, contentDescription = "Tutup", tint = MaterialTheme.colorScheme.onSurface)
                         }
-                    }
-                }
-            }
-        ) { padding ->
-            Column(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .padding(padding)
-            ) {
+                    },
+                    actions = {
+                        TextButton(onClick = {
+                            if (selectedIds.size == filteredPhotos.size && filteredPhotos.isNotEmpty()) {
+                                selectedIds.clear()
+                            } else {
+                                filteredPhotos.forEach { p ->
+                                    if (!selectedIds.contains(p.id)) selectedIds.add(p.id)
+                                }
+                            }
+                        }) {
+                            Text("Pilih Filter", color = MaterialTheme.colorScheme.primary, maxLines = 1)
+                        }
+                    },
+                    colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.surface)
+                )
+                HorizontalDivider(color = MaterialTheme.colorScheme.outline)
+
+                // Search Bar
                 OutlinedTextField(
                     value = searchQuery,
                     onValueChange = { searchQuery = it },
-                    placeholder = { Text("Cari berdasarkan As/Lokasi atau Catatan...") },
+                    placeholder = { Text("Cari As/Lokasi atau Catatan...", maxLines = 1, overflow = TextOverflow.Ellipsis) },
                     leadingIcon = { Icon(Icons.Default.Search, contentDescription = null) },
                     singleLine = true,
                     colors = appleOutlinedFieldColors(),
                     shape = AppleShapes.Pill,
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = 16.dp, vertical = 10.dp)
+                        .padding(horizontal = 14.dp, vertical = 8.dp)
                 )
 
+                // Sort (Terbaru / Terlama) + Status Filter Strip
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
                         .horizontalScroll(rememberScrollState())
-                        .padding(horizontal = 16.dp, vertical = 4.dp),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        .padding(horizontal = 14.dp, vertical = 2.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically
                 ) {
+                    PhotoSortOrder.entries.forEach { order ->
+                        FilterChip(
+                            selected = sortOrder == order,
+                            onClick = { sortOrder = order },
+                            leadingIcon = {
+                                Icon(
+                                    imageVector = Icons.Default.Sort,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(15.dp)
+                                )
+                            },
+                            label = { Text(order.label, style = MaterialTheme.typography.labelMedium) },
+                            shape = AppleShapes.Pill,
+                            colors = appleFilterChipColors()
+                        )
+                    }
+                    VerticalDivider(modifier = Modifier.height(20.dp), color = MaterialTheme.colorScheme.outline)
                     statusOptions.forEach { st ->
                         FilterChip(
                             selected = statusFilter == st,
@@ -838,13 +973,13 @@ private fun PhotoPickerFullScreenDialog(
                     }
                 }
 
-                // LazyVerticalGrid: hanya me-render foto yang terlihat di layar (hemat RAM meski 1000+ foto)
+                // Virtualized 3-column Grid
                 LazyVerticalGrid(
                     columns = GridCells.Fixed(3),
                     contentPadding = PaddingValues(12.dp),
                     verticalArrangement = Arrangement.spacedBy(8.dp),
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    modifier = Modifier.weight(1f)
+                    modifier = Modifier.weight(1f).fillMaxWidth()
                 ) {
                     items(filteredPhotos, key = { it.id }) { photo ->
                         val orderIdx = selectedIds.indexOf(photo.id)
@@ -894,10 +1029,42 @@ private fun PhotoPickerFullScreenDialog(
                                         style = MaterialTheme.typography.labelSmall,
                                         color = Color.White,
                                         maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
                                         modifier = Modifier.padding(horizontal = 4.dp, vertical = 2.dp)
                                     )
                                 }
                             }
+                        }
+                    }
+                }
+
+                // Responsive Bottom Action Bar (100% visible, never clipped!)
+                HorizontalDivider(color = MaterialTheme.colorScheme.outline)
+                Surface(
+                    color = MaterialTheme.colorScheme.surface,
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 16.dp, vertical = 12.dp),
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = "${selectedIds.size} foto dipilih",
+                            style = MaterialTheme.typography.titleMedium,
+                            color = MaterialTheme.colorScheme.onSurface,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f)
+                        )
+                        Button(
+                            onClick = onDismiss,
+                            shape = AppleShapes.Pill,
+                            contentPadding = PaddingValues(horizontal = 24.dp, vertical = 10.dp)
+                        ) {
+                            Text("Selesai", style = MaterialTheme.typography.labelLarge, maxLines = 1)
                         }
                     }
                 }
