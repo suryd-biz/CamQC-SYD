@@ -11,7 +11,7 @@ import java.util.*
 
 data class WatermarkData(
     val projectName: String,
-    val division: String,
+    val workType: String,
     val itemName: String,
     val asLocation: String,
     val status: String,
@@ -22,41 +22,103 @@ data class WatermarkData(
 
 object WatermarkProcessor {
 
+    private const val MAX_OUTPUT_DIMENSION = 1600
+
+    /**
+     * Memproses foto dengan OOM-safe downsampling, koreksi EXIF, stempel QC,
+     * dan atomic file commit (.tmp -> .jpg) sehingga tidak ada foto korup/terlewat.
+     */
     fun processAndSave(
         context: Context,
-        tempPhotoFile: File,
+        rawPhotoFile: File,
         projectId: Long,
         groupId: Long,
         data: WatermarkData
     ): File {
-        val rawBitmap = BitmapFactory.decodeFile(tempPhotoFile.absolutePath)
-            ?: throw IllegalStateException("Gagal membaca file foto sementara")
+        require(rawPhotoFile.exists() && rawPhotoFile.length() > 0L) {
+            "File foto mentah tidak ditemukan atau kosong"
+        }
 
-        val rotatedBitmap = rotateBitmapIfRequired(rawBitmap, tempPhotoFile.absolutePath)
-        if (rotatedBitmap !== rawBitmap) rawBitmap.recycle()
+        val orientation = try {
+            ExifInterface(rawPhotoFile.absolutePath).getAttributeInt(
+                ExifInterface.TAG_ORIENTATION,
+                ExifInterface.ORIENTATION_NORMAL
+            )
+        } catch (_: Exception) {
+            ExifInterface.ORIENTATION_NORMAL
+        }
 
-        val scaledBitmap = scaleBitmapMax(rotatedBitmap, 1600)
+        // 1. Decode OOM-safe menggunakan inSampleSize sebelum masuk memori
+        val boundsOpts = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        BitmapFactory.decodeFile(rawPhotoFile.absolutePath, boundsOpts)
+        val rawW = boundsOpts.outWidth
+        val rawH = boundsOpts.outHeight
+        if (rawW <= 0 || rawH <= 0) {
+            throw IllegalStateException("Dimensi foto tidak valid")
+        }
+
+        var inSampleSize = 1
+        while ((rawW / inSampleSize) > MAX_OUTPUT_DIMENSION * 2 ||
+            (rawH / inSampleSize) > MAX_OUTPUT_DIMENSION * 2
+        ) {
+            inSampleSize *= 2
+        }
+
+        val decodeOpts = BitmapFactory.Options().apply {
+            this.inSampleSize = inSampleSize
+            inPreferredConfig = Bitmap.Config.ARGB_8888
+        }
+        val decodedBitmap = BitmapFactory.decodeFile(rawPhotoFile.absolutePath, decodeOpts)
+            ?: throw IllegalStateException("Gagal mendekode file foto")
+
+        // 2. Rotasi sesuai EXIF
+        val rotatedBitmap = rotateBitmap(decodedBitmap, orientation)
+        if (rotatedBitmap !== decodedBitmap) decodedBitmap.recycle()
+
+        // 3. Resize presisi ke max 1600px agar tajam & ringan
+        val scaledBitmap = scaleBitmapMax(rotatedBitmap, MAX_OUTPUT_DIMENSION)
         if (scaledBitmap !== rotatedBitmap) rotatedBitmap.recycle()
 
-        val mutableBitmap = scaledBitmap.copy(Bitmap.Config.ARGB_8888, true)
-        scaledBitmap.recycle()
+        val mutableBitmap = if (scaledBitmap.isMutable) {
+            scaledBitmap
+        } else {
+            val copy = scaledBitmap.copy(Bitmap.Config.ARGB_8888, true)
+            scaledBitmap.recycle()
+            copy
+        }
 
+        // 4. Tempelkan Watermark QC
         drawQcWatermark(context, mutableBitmap, data)
 
+        // 5. Atomic Write (.tmp -> renameTo .jpg) agar file 100% utuh
         val baseDir = context.getExternalFilesDir(Environment.DIRECTORY_PICTURES) ?: context.filesDir
         val targetDir = File(baseDir, "CamQC/P${projectId}/G${groupId}")
         if (!targetDir.exists()) targetDir.mkdirs()
 
         val timeTag = SimpleDateFormat("yyyyMMdd_HHmmss_SSS", Locale.US).format(Date(data.timestamp))
-        val outFile = File(targetDir, "QC_${timeTag}.jpg")
+        val uniqueSuffix = UUID.randomUUID().toString().take(4)
+        val tmpFile = File(targetDir, "QC_${timeTag}_${uniqueSuffix}.tmp")
+        val finalFile = File(targetDir, "QC_${timeTag}_${uniqueSuffix}.jpg")
 
-        FileOutputStream(outFile).use { fos ->
-            mutableBitmap.compress(Bitmap.CompressFormat.JPEG, 85, fos)
+        FileOutputStream(tmpFile).use { fos ->
+            val ok = mutableBitmap.compress(Bitmap.CompressFormat.JPEG, 86, fos)
+            fos.flush()
+            if (!ok) throw IllegalStateException("Gagal mengompresi foto JPEG")
         }
         mutableBitmap.recycle()
-        tempPhotoFile.delete()
 
-        return outFile
+        if (!tmpFile.renameTo(finalFile)) {
+            tmpFile.copyTo(finalFile, overwrite = true)
+            tmpFile.delete()
+        }
+
+        if (!finalFile.exists() || finalFile.length() == 0L) {
+            throw IllegalStateException("Verifikasi file hasil gagal")
+        }
+
+        // Hapus file raw hanya setelah file final terverifikasi aman
+        rawPhotoFile.delete()
+        return finalFile
     }
 
     private fun drawQcWatermark(context: Context, bitmap: Bitmap, data: WatermarkData) {
@@ -68,7 +130,7 @@ object WatermarkProcessor {
         val showGps = PrefsManager.getShowGps(context)
         val position = PrefsManager.getWatermarkPosition(context)
 
-        val dateStr = SimpleDateFormat("dd/MM/yyyy HH:mm", Locale("id", "ID")).format(Date(data.timestamp))
+        val dateStr = SimpleDateFormat("dd/MM/yyyy HH:mm:ss", Locale("id", "ID")).format(Date(data.timestamp))
         val gpsStr = if (data.latitude != null && data.longitude != null) {
             String.format(Locale.US, "%.5f, %.5f", data.latitude, data.longitude)
         } else {
@@ -76,24 +138,25 @@ object WatermarkProcessor {
         }
 
         val lines = mutableListOf<String>()
-        if (showProject) {
+        if (showProject && data.projectName.isNotBlank()) {
             lines.add(data.projectName.uppercase(Locale.getDefault()))
         }
-        lines.add("[${data.division}] ${data.itemName}")
-        lines.add("Lokasi/As: ${data.asLocation.ifBlank { "-" }}  |  Status: ${data.status}")
+        lines.add("[${data.workType}] ${data.itemName}")
+        val locPart = if (data.asLocation.isNotBlank()) "Lokasi/As: ${data.asLocation}  |  " else ""
+        lines.add("${locPart}Status: ${data.status}")
         lines.add(if (showGps) "$dateStr  |  $gpsStr" else dateStr)
 
-        val baseTextSize = (width * 0.026f).coerceIn(20f, 44f)
+        val baseTextSize = (width * 0.025f).coerceIn(20f, 42f)
         val titlePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             color = Color.WHITE
-            textSize = baseTextSize * 1.08f
-            typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
+            textSize = baseTextSize * 1.06f
+            typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD)
             setShadowLayer(2f, 1f, 1f, Color.BLACK)
         }
         val bodyPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = Color.parseColor("#E3FDFD")
+            color = Color.parseColor("#F5F5F7")
             textSize = baseTextSize
-            typeface = Typeface.create(Typeface.DEFAULT, Typeface.NORMAL)
+            typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.NORMAL)
             setShadowLayer(2f, 1f, 1f, Color.BLACK)
         }
 
@@ -122,17 +185,18 @@ object WatermarkProcessor {
         val right = left + boxWidth
         val bottom = top + boxHeight
 
+        // Frosted Dark Tile translucent background + Action Blue accent bar
         val bgPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = Color.argb(175, 15, 23, 42)
+            color = Color.argb(180, 29, 29, 31)
             style = Paint.Style.FILL
         }
         canvas.drawRoundRect(RectF(left, top, right, bottom), 14f, 14f, bgPaint)
 
         val accentPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = Color.parseColor("#71C9CE")
+            color = Color.parseColor("#2997FF")
             style = Paint.Style.FILL
         }
-        canvas.drawRoundRect(RectF(left, top, left + 10f, bottom), 6f, 6f, accentPaint)
+        canvas.drawRoundRect(RectF(left, top, left + 8f, bottom), 6f, 6f, accentPaint)
 
         var y = top + paddingV + baseTextSize
         lines.forEachIndexed { idx, line ->
@@ -142,12 +206,7 @@ object WatermarkProcessor {
         }
     }
 
-    private fun rotateBitmapIfRequired(bitmap: Bitmap, filePath: String): Bitmap {
-        val exif = ExifInterface(filePath)
-        val orientation = exif.getAttributeInt(
-            ExifInterface.TAG_ORIENTATION,
-            ExifInterface.ORIENTATION_NORMAL
-        )
+    private fun rotateBitmap(bitmap: Bitmap, orientation: Int): Bitmap {
         val degrees = when (orientation) {
             ExifInterface.ORIENTATION_ROTATE_90 -> 90f
             ExifInterface.ORIENTATION_ROTATE_180 -> 180f

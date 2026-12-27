@@ -28,7 +28,7 @@ data class ProjectEntity(
 data class InspectionGroupEntity(
     @PrimaryKey(autoGenerate = true) val id: Long = 0,
     val projectId: Long,
-    val division: String, // Struktur, Arsitektur, MEP, K3
+    val division: String, // Jenis Pekerjaan: Struktur, Arsitektur, MEP, K3, Defect List
     val itemName: String,
     val createdAt: Long = System.currentTimeMillis()
 )

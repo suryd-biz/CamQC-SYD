@@ -14,7 +14,7 @@ android {
         minSdk = 24
         targetSdk = 35
         versionCode = System.getenv("VERSION_CODE")?.toIntOrNull() ?: 1
-        versionName = System.getenv("VERSION_NAME") ?: "1.0.0"
+        versionName = System.getenv("VERSION_NAME") ?: "2.0.0"
     }
 
     signingConfigs {
@@ -55,6 +55,8 @@ android {
 }
 
 dependencies {
+    implementation("androidx.core:core-ktx:1.15.0")
+
     // Jetpack Compose (Material 3)
     val composeBom = platform("androidx.compose:compose-bom:2024.12.01")
     implementation(composeBom)

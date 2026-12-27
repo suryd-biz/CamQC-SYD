@@ -18,7 +18,6 @@ import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.*
@@ -35,16 +34,14 @@ import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.syd.camqc.data.local.InspectionGroupEntity
-import com.syd.camqc.data.local.PhotoRecordEntity
 import com.syd.camqc.data.local.ProjectEntity
 import com.syd.camqc.data.local.QcDao
-import com.syd.camqc.utils.LocationHelper
-import com.syd.camqc.utils.WatermarkData
-import com.syd.camqc.utils.WatermarkProcessor
-import kotlinx.coroutines.Dispatchers
+import com.syd.camqc.ui.theme.AppleColors
+import com.syd.camqc.ui.theme.AppleShapes
+import com.syd.camqc.utils.*
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
 import java.io.File
+import java.util.UUID
 
 @Composable
 fun CameraScreen(
@@ -53,17 +50,31 @@ fun CameraScreen(
     onBack: () -> Unit
 ) {
     val context = LocalContext.current
+    val appContext = context.applicationContext
     val lifecycleOwner = LocalLifecycleOwner.current
     val scope = rememberCoroutineScope()
 
     var group by remember { mutableStateOf<InspectionGroupEntity?>(null) }
     var project by remember { mutableStateOf<ProjectEntity?>(null) }
+    var cachedLocation by remember { mutableStateOf<Pair<Double, Double>?>(null) }
+
+    val pendingQueue by PhotoCaptureQueue.pendingCount.collectAsState()
+    val queueError by PhotoCaptureQueue.lastError.collectAsState()
+
+    LaunchedEffect(queueError) {
+        if (!queueError.isNullOrBlank()) {
+            Toast.makeText(context, queueError, Toast.LENGTH_LONG).show()
+            PhotoCaptureQueue.clearError()
+        }
+    }
+
     LaunchedEffect(groupId) {
         val g = dao.getGroupById(groupId)
         group = g
         if (g != null) {
             project = dao.getProjectById(g.projectId)
         }
+        cachedLocation = LocationHelper.getLastKnownLocation(appContext)
     }
 
     var hasCameraPermission by remember {
@@ -75,6 +86,9 @@ fun CameraScreen(
         ActivityResultContracts.RequestMultiplePermissions()
     ) { perms ->
         hasCameraPermission = perms[Manifest.permission.CAMERA] == true
+        scope.launch {
+            cachedLocation = LocationHelper.getLastKnownLocation(appContext)
+        }
     }
 
     LaunchedEffect(Unit) {
@@ -87,12 +101,12 @@ fun CameraScreen(
         )
     }
 
-    var asLocation by remember { mutableStateOf("As A-1") }
+    var asLocation by remember { mutableStateOf("") }
     var selectedStatus by remember { mutableStateOf("Progress") }
     val statusList = listOf("Progress", "Before", "After", "Approved")
     var flashMode by remember { mutableIntStateOf(ImageCapture.FLASH_MODE_AUTO) }
-    var isCapturing by remember { mutableStateOf(false) }
-    var capturedCount by remember { mutableIntStateOf(0) }
+    var isShutterBusy by remember { mutableStateOf(false) }
+    var sessionShotCount by remember { mutableIntStateOf(0) }
 
     val resolutionSelector = remember {
         ResolutionSelector.Builder()
@@ -114,17 +128,28 @@ fun CameraScreen(
         Box(
             modifier = Modifier
                 .fillMaxSize()
-                .background(Color(0xFF0F172A)),
+                .background(AppleColors.PureBlack),
             contentAlignment = Alignment.Center
         ) {
-            Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                Text("Izin Kamera diperlukan untuk dokumentasi QC", color = Color.White)
-                Spacer(modifier = Modifier.height(12.dp))
-                Button(onClick = {
-                    permissionLauncher.launch(
-                        arrayOf(Manifest.permission.CAMERA, Manifest.permission.ACCESS_FINE_LOCATION)
+            Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.padding(24.dp)) {
+                Text(
+                    "Izin kamera diperlukan untuk mengambil dokumentasi QC.",
+                    color = AppleColors.BodyOnDark,
+                    style = MaterialTheme.typography.bodyLarge
+                )
+                Spacer(modifier = Modifier.height(16.dp))
+                Button(
+                    onClick = {
+                        permissionLauncher.launch(
+                            arrayOf(Manifest.permission.CAMERA, Manifest.permission.ACCESS_FINE_LOCATION)
+                        )
+                    },
+                    shape = AppleShapes.Pill,
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = AppleColors.SkyLinkBlue,
+                        contentColor = AppleColors.BodyOnDark
                     )
-                }) {
+                ) {
                     Text("Berikan Izin")
                 }
             }
@@ -135,9 +160,9 @@ fun CameraScreen(
     Column(
         modifier = Modifier
             .fillMaxSize()
-            .background(Color.Black)
+            .background(AppleColors.PureBlack)
     ) {
-        // Top Bar
+        // Minimal Apple-style Top Bar on Pure Black
         Row(
             modifier = Modifier
                 .fillMaxWidth()
@@ -146,20 +171,20 @@ fun CameraScreen(
             verticalAlignment = Alignment.CenterVertically
         ) {
             IconButton(onClick = onBack) {
-                Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Kembali", tint = Color.White)
+                Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Kembali", tint = AppleColors.BodyOnDark)
             }
             Column(modifier = Modifier.weight(1f)) {
                 Text(
                     text = group?.itemName ?: "Kamera QC",
-                    color = Color.White,
-                    fontWeight = FontWeight.Bold,
-                    fontSize = 15.sp,
+                    color = AppleColors.BodyOnDark,
+                    style = MaterialTheme.typography.titleMedium,
                     maxLines = 1
                 )
+                val queueBadge = if (pendingQueue > 0) " • Menyimpan $pendingQueue..." else ""
                 Text(
-                    text = "${project?.name ?: ""} • 4:3 • $capturedCount foto sesi ini",
-                    color = Color(0xFF71C9CE),
-                    fontSize = 12.sp,
+                    text = "${project?.name ?: ""} • $sessionShotCount foto$queueBadge",
+                    color = AppleColors.SkyLinkBlue,
+                    style = MaterialTheme.typography.labelMedium,
                     maxLines = 1
                 )
             }
@@ -175,16 +200,16 @@ fun CameraScreen(
                     ImageCapture.FLASH_MODE_OFF -> Icons.Default.FlashOff
                     else -> Icons.Default.FlashAuto
                 }
-                Icon(icon, contentDescription = "Flash", tint = Color.White)
+                Icon(icon, contentDescription = "Flash", tint = AppleColors.BodyOnDark)
             }
         }
 
-        // Camera 4:3 Preview
+        // Camera 4:3 Viewfinder
         Box(
             modifier = Modifier
                 .fillMaxWidth()
                 .aspectRatio(3f / 4f)
-                .background(Color.DarkGray)
+                .background(AppleColors.DarkTile1)
         ) {
             AndroidView(
                 factory = { ctx ->
@@ -216,13 +241,13 @@ fun CameraScreen(
             )
         }
 
-        // Quick Label & Shutter Controls
+        // Bottom Controls on Dark Tile
         Column(
             modifier = Modifier
                 .fillMaxWidth()
                 .weight(1f)
-                .background(Color(0xFF0F172A))
-                .padding(horizontal = 14.dp, vertical = 10.dp),
+                .background(AppleColors.DarkTile1)
+                .padding(horizontal = 16.dp, vertical = 12.dp),
             verticalArrangement = Arrangement.SpaceBetween
         ) {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -233,34 +258,60 @@ fun CameraScreen(
                     OutlinedTextField(
                         value = asLocation,
                         onValueChange = { asLocation = it },
-                        label = { Text("As / Lokasi", color = Color(0xFFA6E3E9), fontSize = 12.sp) },
+                        label = { Text("Lokasi / As (Opsional)", fontSize = 12.sp) },
+                        placeholder = { Text("Misal: As A-1", fontSize = 13.sp) },
                         singleLine = true,
-                        textStyle = LocalTextStyle.current.copy(color = Color.White, fontSize = 14.sp),
+                        shape = AppleShapes.Medium,
+                        colors = OutlinedTextFieldDefaults.colors(
+                            focusedTextColor = AppleColors.BodyOnDark,
+                            unfocusedTextColor = AppleColors.BodyOnDark,
+                            focusedBorderColor = AppleColors.SkyLinkBlue,
+                            unfocusedBorderColor = AppleColors.HairlineDark,
+                            focusedLabelColor = AppleColors.SkyLinkBlue,
+                            unfocusedLabelColor = AppleColors.BodyMutedDark,
+                            focusedPlaceholderColor = AppleColors.BodyMutedDark,
+                            unfocusedPlaceholderColor = AppleColors.BodyMutedDark,
+                            cursorColor = AppleColors.SkyLinkBlue
+                        ),
                         modifier = Modifier.weight(1f)
                     )
-                    FilledTonalButton(
-                        onClick = { asLocation = incrementLabelNumber(asLocation) },
-                        shape = RoundedCornerShape(10.dp)
+                    Button(
+                        onClick = {
+                            asLocation = incrementLabelNumber(asLocation.ifBlank { "As A-0" })
+                        },
+                        shape = AppleShapes.Pill,
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = AppleColors.DarkTile3,
+                            contentColor = AppleColors.BodyOnDark
+                        ),
+                        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp)
                     ) {
-                        Text("+1", fontWeight = FontWeight.Bold)
+                        Text("+1", fontWeight = FontWeight.SemiBold)
                     }
                 }
 
                 Row(
                     modifier = Modifier.horizontalScroll(rememberScrollState()),
-                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     statusList.forEach { st ->
                         FilterChip(
                             selected = selectedStatus == st,
                             onClick = { selectedStatus = st },
-                            label = { Text(st, fontSize = 12.sp) }
+                            label = { Text(st, fontSize = 12.sp) },
+                            shape = AppleShapes.Pill,
+                            colors = FilterChipDefaults.filterChipColors(
+                                containerColor = AppleColors.DarkTile2,
+                                labelColor = AppleColors.BodyMutedDark,
+                                selectedContainerColor = AppleColors.SkyLinkBlue,
+                                selectedLabelColor = AppleColors.BodyOnDark
+                            )
                         )
                     }
                 }
             }
 
-            // Shutter Button
+            // Shutter Button (Enqueues to durable PhotoCaptureQueue — NEVER drops a shot!)
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -269,84 +320,82 @@ fun CameraScreen(
             ) {
                 Button(
                     onClick = {
-                        if (isCapturing || group == null || project == null) return@Button
-                        isCapturing = true
-                        val tempFile = File(context.cacheDir, "temp_qc_${System.currentTimeMillis()}.jpg")
-                        val outputOptions = ImageCapture.OutputFileOptions.Builder(tempFile).build()
+                        val g = group ?: return@Button
+                        val p = project ?: return@Button
+                        if (isShutterBusy) return@Button
+                        isShutterBusy = true
+
+                        // Simpan ke direktori durable filesDir/pending_queue (bukan cacheDir!)
+                        val pendingDir = File(appContext.filesDir, "pending_queue")
+                        if (!pendingDir.exists()) pendingDir.mkdirs()
+                        val rawFile = File(pendingDir, "RAW_${System.currentTimeMillis()}_${UUID.randomUUID().toString().take(6)}.jpg")
+                        val outputOptions = ImageCapture.OutputFileOptions.Builder(rawFile).build()
+
+                        val snapAs = asLocation.trim()
+                        val snapStatus = selectedStatus
+                        val snapTime = System.currentTimeMillis()
+                        val snapLoc = cachedLocation
 
                         imageCapture.takePicture(
                             outputOptions,
                             ContextCompat.getMainExecutor(context),
                             object : ImageCapture.OnImageSavedCallback {
                                 override fun onImageSaved(outputFileResults: ImageCapture.OutputFileResults) {
-                                    scope.launch {
-                                        try {
-                                            val loc = LocationHelper.getLastKnownLocation(context)
-                                            val g = group!!
-                                            val p = project!!
-                                            val now = System.currentTimeMillis()
+                                    isShutterBusy = false
+                                    sessionShotCount++
 
-                                            val finalFile = withContext(Dispatchers.IO) {
-                                                WatermarkProcessor.processAndSave(
-                                                    context = context,
-                                                    tempPhotoFile = tempFile,
-                                                    projectId = p.id,
-                                                    groupId = g.id,
-                                                    data = WatermarkData(
-                                                        projectName = p.name,
-                                                        division = g.division,
-                                                        itemName = g.itemName,
-                                                        asLocation = asLocation.trim(),
-                                                        status = selectedStatus,
-                                                        latitude = loc?.first,
-                                                        longitude = loc?.second,
-                                                        timestamp = now
-                                                    )
-                                                )
-                                            }
-
-                                            dao.insertPhoto(
-                                                PhotoRecordEntity(
-                                                    groupId = g.id,
-                                                    filePath = finalFile.absolutePath,
-                                                    asLocation = asLocation.trim(),
-                                                    status = selectedStatus,
-                                                    latitude = loc?.first,
-                                                    longitude = loc?.second,
-                                                    timestamp = now
-                                                )
+                                    // Masukkan ke antrean aplikasi (aman meski langsung Back!)
+                                    PhotoCaptureQueue.enqueue(
+                                        PendingCaptureJob(
+                                            appContext = appContext,
+                                            rawPhotoFile = rawFile,
+                                            projectId = p.id,
+                                            groupId = g.id,
+                                            watermarkData = WatermarkData(
+                                                projectName = p.name,
+                                                workType = g.division,
+                                                itemName = g.itemName,
+                                                asLocation = snapAs,
+                                                status = snapStatus,
+                                                latitude = snapLoc?.first,
+                                                longitude = snapLoc?.second,
+                                                timestamp = snapTime
                                             )
-                                            capturedCount++
-                                            Toast.makeText(context, "Foto tersimpan + Watermark QC", Toast.LENGTH_SHORT).show()
-                                        } catch (e: Exception) {
-                                            Toast.makeText(context, "Gagal proses: ${e.message}", Toast.LENGTH_LONG).show()
-                                        } finally {
-                                            isCapturing = false
-                                        }
+                                        )
+                                    )
+
+                                    // Refresh GPS di background untuk jepretan berikutnya
+                                    scope.launch {
+                                        val fresh = LocationHelper.getLastKnownLocation(appContext)
+                                        if (fresh != null) cachedLocation = fresh
                                     }
                                 }
 
                                 override fun onError(exception: ImageCaptureException) {
-                                    isCapturing = false
+                                    isShutterBusy = false
+                                    rawFile.delete()
                                     Toast.makeText(context, "Gagal memotret: ${exception.message}", Toast.LENGTH_SHORT).show()
                                 }
                             }
                         )
                     },
-                    enabled = !isCapturing,
+                    enabled = !isShutterBusy,
                     shape = CircleShape,
-                    colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF71C9CE)),
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = AppleColors.BodyOnDark,
+                        contentColor = AppleColors.PureBlack
+                    ),
                     modifier = Modifier.size(68.dp),
                     contentPadding = PaddingValues(0.dp)
                 ) {
-                    if (isCapturing) {
-                        CircularProgressIndicator(modifier = Modifier.size(28.dp), color = Color(0xFF0F172A))
+                    if (isShutterBusy) {
+                        CircularProgressIndicator(modifier = Modifier.size(26.dp), strokeWidth = 2.5.dp, color = AppleColors.PureBlack)
                     } else {
                         Icon(
                             imageVector = Icons.Default.CameraAlt,
                             contentDescription = "Potret",
-                            tint = Color(0xFF0F172A),
-                            modifier = Modifier.size(32.dp)
+                            tint = AppleColors.PureBlack,
+                            modifier = Modifier.size(30.dp)
                         )
                     }
                 }

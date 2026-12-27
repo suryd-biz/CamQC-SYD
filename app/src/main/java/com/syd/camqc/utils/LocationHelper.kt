@@ -7,6 +7,7 @@ import android.content.pm.PackageManager
 import androidx.core.content.ContextCompat
 import com.google.android.gms.location.LocationServices
 import kotlinx.coroutines.suspendCancellableCoroutine
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlin.coroutines.resume
 
 object LocationHelper {
@@ -23,18 +24,18 @@ object LocationHelper {
         if (!hasFine && !hasCoarse) return null
 
         val client = LocationServices.getFusedLocationProviderClient(context)
-        return suspendCancellableCoroutine { cont ->
-            client.lastLocation
-                .addOnSuccessListener { loc ->
-                    if (loc != null) {
-                        cont.resume(Pair(loc.latitude, loc.longitude))
-                    } else {
-                        cont.resume(null)
+        return withTimeoutOrNull(1800L) {
+            suspendCancellableCoroutine { cont ->
+                client.lastLocation
+                    .addOnSuccessListener { loc ->
+                        if (cont.isActive) {
+                            cont.resume(if (loc != null) Pair(loc.latitude, loc.longitude) else null)
+                        }
                     }
-                }
-                .addOnFailureListener {
-                    cont.resume(null)
-                }
+                    .addOnFailureListener {
+                        if (cont.isActive) cont.resume(null)
+                    }
+            }
         }
     }
 }

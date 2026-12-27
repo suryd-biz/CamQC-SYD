@@ -5,7 +5,6 @@ import kotlinx.coroutines.flow.Flow
 
 @Dao
 interface QcDao {
-    // Projects
     @Query("SELECT * FROM projects ORDER BY createdAt DESC")
     fun getAllProjects(): Flow<List<ProjectEntity>>
 
@@ -18,7 +17,6 @@ interface QcDao {
     @Delete
     suspend fun deleteProject(project: ProjectEntity)
 
-    // Inspection Groups
     @Query("SELECT * FROM inspection_groups WHERE projectId = :projectId ORDER BY createdAt DESC")
     fun getGroupsByProject(projectId: Long): Flow<List<InspectionGroupEntity>>
 
@@ -31,9 +29,11 @@ interface QcDao {
     @Delete
     suspend fun deleteGroup(group: InspectionGroupEntity)
 
-    // Photo Records
     @Query("SELECT * FROM photo_records WHERE groupId = :groupId ORDER BY timestamp DESC")
     fun getPhotosByGroup(groupId: Long): Flow<List<PhotoRecordEntity>>
+
+    @Query("SELECT COUNT(*) FROM photo_records WHERE groupId = :groupId")
+    fun getPhotoCountByGroup(groupId: Long): Flow<Int>
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insertPhoto(photo: PhotoRecordEntity): Long

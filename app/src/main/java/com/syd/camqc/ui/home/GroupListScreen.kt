@@ -1,13 +1,11 @@
 package com.syd.camqc.ui.home
 
-import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.*
@@ -15,22 +13,22 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Brush
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import com.syd.camqc.data.local.InspectionGroupEntity
 import com.syd.camqc.data.local.ProjectEntity
 import com.syd.camqc.data.local.QcDao
+import com.syd.camqc.ui.theme.*
 import kotlinx.coroutines.launch
+
+val WORK_TYPES = listOf("Struktur", "Arsitektur", "MEP", "K3", "Defect List")
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun GroupListScreen(
     dao: QcDao,
     projectId: Long,
-    isDarkMode: Boolean,
     onBack: () -> Unit,
     onOpenGallery: (Long) -> Unit,
     onOpenCamera: (Long) -> Unit
@@ -42,94 +40,123 @@ fun GroupListScreen(
     }
 
     val allGroups by dao.getGroupsByProject(projectId).collectAsState(initial = emptyList())
-    val divisions = listOf("Semua", "Struktur", "Arsitektur", "MEP", "K3")
-    var selectedDiv by remember { mutableStateOf("Semua") }
+    val filterOptions = listOf("Semua") + WORK_TYPES
+    var selectedType by remember { mutableStateOf("Semua") }
     var showAddDialog by remember { mutableStateOf(false) }
+    var groupToDelete by remember { mutableStateOf<InspectionGroupEntity?>(null) }
 
-    val filteredGroups = if (selectedDiv == "Semua") {
+    val filteredGroups = if (selectedType == "Semua") {
         allGroups
     } else {
-        allGroups.filter { it.division == selectedDiv }
-    }
-
-    val bgGradient = if (isDarkMode) {
-        Brush.verticalGradient(listOf(Color(0xFF0F172A), Color(0xFF162B36)))
-    } else {
-        Brush.verticalGradient(listOf(Color(0xFFE3FDFD), Color(0xFFCBF1F5)))
+        allGroups.filter { it.division == selectedType }
     }
 
     Scaffold(
-        containerColor = Color.Transparent,
+        containerColor = MaterialTheme.colorScheme.background,
+        contentColor = MaterialTheme.colorScheme.onBackground,
         topBar = {
-            TopAppBar(
-                title = {
-                    Column {
-                        Text(project?.name ?: "Folder Inspeksi", fontWeight = FontWeight.Bold, fontSize = 18.sp)
-                        Text(
-                            project?.location ?: "",
-                            fontSize = 12.sp,
-                            color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.7f)
-                        )
-                    }
-                },
-                navigationIcon = {
-                    IconButton(onClick = onBack) {
-                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Kembali")
-                    }
-                },
-                colors = TopAppBarDefaults.topAppBarColors(containerColor = Color.Transparent)
-            )
+            Column {
+                TopAppBar(
+                    title = {
+                        Column {
+                            Text(
+                                text = project?.name ?: "Daftar Pekerjaan",
+                                style = MaterialTheme.typography.titleMedium,
+                                color = MaterialTheme.colorScheme.onSurface,
+                                maxLines = 1
+                            )
+                            if (!project?.location.isNullOrBlank()) {
+                                Text(
+                                    text = project?.location.orEmpty(),
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    maxLines = 1
+                                )
+                            }
+                        }
+                    },
+                    navigationIcon = {
+                        IconButton(onClick = onBack) {
+                            Icon(
+                                Icons.AutoMirrored.Filled.ArrowBack,
+                                contentDescription = "Kembali",
+                                tint = MaterialTheme.colorScheme.onSurface
+                            )
+                        }
+                    },
+                    colors = TopAppBarDefaults.topAppBarColors(
+                        containerColor = MaterialTheme.colorScheme.surface
+                    )
+                )
+                HorizontalDivider(thickness = 1.dp, color = MaterialTheme.colorScheme.outline)
+            }
         },
         floatingActionButton = {
-            ExtendedFloatingActionButton(
+            Button(
                 onClick = { showAddDialog = true },
-                icon = { Icon(Icons.Default.CreateNewFolder, contentDescription = null) },
-                text = { Text("Item Pekerjaan") },
-                containerColor = MaterialTheme.colorScheme.primary,
-                contentColor = MaterialTheme.colorScheme.onPrimary
-            )
+                shape = AppleShapes.Pill,
+                contentPadding = PaddingValues(horizontal = 22.dp, vertical = 14.dp),
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = MaterialTheme.colorScheme.primary,
+                    contentColor = MaterialTheme.colorScheme.onPrimary
+                )
+            ) {
+                Icon(Icons.Default.CreateNewFolder, contentDescription = null, modifier = Modifier.size(18.dp))
+                Spacer(modifier = Modifier.width(8.dp))
+                Text("Item Pekerjaan", style = MaterialTheme.typography.labelLarge)
+            }
         }
     ) { padding ->
         Column(
             modifier = Modifier
                 .fillMaxSize()
-                .background(bgGradient)
                 .padding(padding)
         ) {
+            // Jenis Pekerjaan Filter Strip
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
                     .horizontalScroll(rememberScrollState())
-                    .padding(horizontal = 16.dp, vertical = 8.dp),
+                    .padding(horizontal = 20.dp, vertical = 14.dp),
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                divisions.forEach { div ->
+                filterOptions.forEach { workType ->
                     FilterChip(
-                        selected = selectedDiv == div,
-                        onClick = { selectedDiv = div },
-                        label = { Text(div) }
+                        selected = selectedType == workType,
+                        onClick = { selectedType = workType },
+                        label = { Text(workType, style = MaterialTheme.typography.labelLarge) },
+                        shape = AppleShapes.Pill,
+                        colors = appleFilterChipColors()
                     )
                 }
             }
 
             if (filteredGroups.isEmpty()) {
-                Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .padding(horizontal = 36.dp),
+                    contentAlignment = Alignment.Center
+                ) {
                     Text(
-                        "Belum ada item pekerjaan.\nKlik '+ Item Pekerjaan' untuk mulai.",
-                        color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.7f)
+                        text = "Belum ada item pekerjaan.\nTekan 'Item Pekerjaan' untuk mulai mendokumentasikan.",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        textAlign = TextAlign.Center
                     )
                 }
             } else {
                 LazyColumn(
-                    contentPadding = PaddingValues(16.dp),
+                    contentPadding = PaddingValues(horizontal = 20.dp, vertical = 6.dp),
                     verticalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
                     items(filteredGroups, key = { it.id }) { group ->
-                        Card(
-                            shape = RoundedCornerShape(16.dp),
-                            colors = CardDefaults.cardColors(
-                                containerColor = MaterialTheme.colorScheme.surface.copy(alpha = 0.9f)
-                            ),
+                        val count by dao.getPhotoCountByGroup(group.id).collectAsState(initial = 0)
+                        Surface(
+                            shape = AppleShapes.Card,
+                            color = MaterialTheme.colorScheme.surface,
+                            contentColor = MaterialTheme.colorScheme.onSurface,
+                            border = AppleHairlineBorder(),
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .clickable { onOpenGallery(group.id) }
@@ -137,29 +164,59 @@ fun GroupListScreen(
                             Row(
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .padding(14.dp),
+                                    .padding(horizontal = 18.dp, vertical = 16.dp),
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
                                 Column(modifier = Modifier.weight(1f)) {
-                                    AssistChip(
-                                        onClick = {},
-                                        label = { Text(group.division, fontSize = 11.sp) },
-                                        modifier = Modifier.height(26.dp)
-                                    )
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                    ) {
+                                        Surface(
+                                            shape = AppleShapes.Pill,
+                                            color = MaterialTheme.colorScheme.primaryContainer
+                                        ) {
+                                            Text(
+                                                text = group.division,
+                                                style = MaterialTheme.typography.labelSmall,
+                                                fontWeight = FontWeight.SemiBold,
+                                                color = MaterialTheme.colorScheme.primary,
+                                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 3.dp)
+                                            )
+                                        }
+                                        Text(
+                                            text = "$count foto",
+                                            style = MaterialTheme.typography.labelMedium,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
+                                    }
                                     Spacer(modifier = Modifier.height(6.dp))
                                     Text(
                                         text = group.itemName,
-                                        fontWeight = FontWeight.SemiBold,
-                                        fontSize = 16.sp
+                                        style = MaterialTheme.typography.titleMedium,
+                                        color = MaterialTheme.colorScheme.onSurface
                                     )
                                 }
-                                FilledTonalIconButton(onClick = { onOpenCamera(group.id) }) {
+                                IconButton(onClick = { groupToDelete = group }) {
+                                    Icon(
+                                        Icons.Default.DeleteOutline,
+                                        contentDescription = "Hapus",
+                                        tint = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
+                                FilledTonalIconButton(
+                                    onClick = { onOpenCamera(group.id) },
+                                    colors = IconButtonDefaults.filledTonalIconButtonColors(
+                                        containerColor = MaterialTheme.colorScheme.primary,
+                                        contentColor = MaterialTheme.colorScheme.onPrimary
+                                    )
+                                ) {
                                     Icon(Icons.Default.CameraAlt, contentDescription = "Ambil Foto")
                                 }
                             }
                         }
                     }
-                    item { Spacer(modifier = Modifier.height(72.dp)) }
+                    item { Spacer(modifier = Modifier.height(80.dp)) }
                 }
             }
         }
@@ -167,33 +224,46 @@ fun GroupListScreen(
 
     if (showAddDialog) {
         var itemName by remember { mutableStateOf("") }
-        var chosenDiv by remember { mutableStateOf("Struktur") }
-        val divOptions = listOf("Struktur", "Arsitektur", "MEP", "K3")
+        var chosenType by remember {
+            mutableStateOf(if (selectedType != "Semua") selectedType else WORK_TYPES.first())
+        }
 
         AlertDialog(
             onDismissRequest = { showAddDialog = false },
-            title = { Text("Tambah Item Pekerjaan") },
+            containerColor = MaterialTheme.colorScheme.surface,
+            titleContentColor = MaterialTheme.colorScheme.onSurface,
+            textContentColor = MaterialTheme.colorScheme.onSurface,
+            shape = AppleShapes.Card,
+            title = { Text("Tambah Item Pekerjaan", style = MaterialTheme.typography.titleLarge) },
             text = {
-                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Text("Pilih Divisi:", fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Text(
+                        "Jenis Pekerjaan:",
+                        style = MaterialTheme.typography.labelLarge,
+                        color = MaterialTheme.colorScheme.onSurface
+                    )
                     Row(
                         modifier = Modifier.horizontalScroll(rememberScrollState()),
-                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
-                        divOptions.forEach { d ->
+                        WORK_TYPES.forEach { wt ->
                             FilterChip(
-                                selected = chosenDiv == d,
-                                onClick = { chosenDiv = d },
-                                label = { Text(d, fontSize = 12.sp) }
+                                selected = chosenType == wt,
+                                onClick = { chosenType = wt },
+                                label = { Text(wt, style = MaterialTheme.typography.labelMedium) },
+                                shape = AppleShapes.Pill,
+                                colors = appleFilterChipColors()
                             )
                         }
                     }
                     OutlinedTextField(
                         value = itemName,
                         onValueChange = { itemName = it },
-                        label = { Text("Nama Item Pekerjaan") },
-                        placeholder = { Text("Misal: Pembesian Kolom K1 Lt.1") },
+                        label = { Text("Nama Kegiatan / Item") },
+                        placeholder = { Text("Misal: Ceklis Pondasi Pagar") },
                         singleLine = true,
+                        colors = appleOutlinedFieldColors(),
+                        shape = AppleShapes.Medium,
                         modifier = Modifier.fillMaxWidth()
                     )
                 }
@@ -206,18 +276,57 @@ fun GroupListScreen(
                                 dao.insertGroup(
                                     InspectionGroupEntity(
                                         projectId = projectId,
-                                        division = chosenDiv,
+                                        division = chosenType,
                                         itemName = itemName.trim()
                                     )
                                 )
                             }
                             showAddDialog = false
                         }
-                    }
+                    },
+                    shape = AppleShapes.Pill
                 ) { Text("Simpan") }
             },
             dismissButton = {
-                TextButton(onClick = { showAddDialog = false }) { Text("Batal") }
+                TextButton(onClick = { showAddDialog = false }) {
+                    Text("Batal", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+            }
+        )
+    }
+
+    groupToDelete?.let { grp ->
+        AlertDialog(
+            onDismissRequest = { groupToDelete = null },
+            containerColor = MaterialTheme.colorScheme.surface,
+            titleContentColor = MaterialTheme.colorScheme.onSurface,
+            textContentColor = MaterialTheme.colorScheme.onSurface,
+            shape = AppleShapes.Card,
+            title = { Text("Hapus Item Pekerjaan?", style = MaterialTheme.typography.titleLarge) },
+            text = {
+                Text(
+                    "Semua catatan foto pada '${grp.itemName}' akan dihapus.",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        scope.launch { dao.deleteGroup(grp) }
+                        groupToDelete = null
+                    },
+                    shape = AppleShapes.Pill,
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = MaterialTheme.colorScheme.error,
+                        contentColor = MaterialTheme.colorScheme.onError
+                    )
+                ) { Text("Hapus") }
+            },
+            dismissButton = {
+                TextButton(onClick = { groupToDelete = null }) {
+                    Text("Batal", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
             }
         )
     }

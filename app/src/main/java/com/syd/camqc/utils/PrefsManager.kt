@@ -42,14 +42,31 @@ object PrefsManager {
         prefs(context).edit().putString("wm_position", pos.key).apply()
     }
 
-    fun getLogoLeftPath(context: Context): String? = prefs(context).getString("logo_left_path", null)
-    fun setLogoLeftPath(context: Context, path: String?) {
+    // 3 Logos for Kop Surat: Owner (Left), Konsultan MK (Center), Kontraktor (Right)
+    fun getLogoOwnerPath(context: Context): String? = prefs(context).getString("logo_left_path", null)
+    fun setLogoOwnerPath(context: Context, path: String?) {
         prefs(context).edit().putString("logo_left_path", path).apply()
     }
 
-    fun getLogoRightPath(context: Context): String? = prefs(context).getString("logo_right_path", null)
-    fun setLogoRightPath(context: Context, path: String?) {
+    fun getLogoConsultantPath(context: Context): String? = prefs(context).getString("logo_center_path", null)
+    fun setLogoConsultantPath(context: Context, path: String?) {
+        prefs(context).edit().putString("logo_center_path", path).apply()
+    }
+
+    fun getLogoContractorPath(context: Context): String? = prefs(context).getString("logo_right_path", null)
+    fun setLogoContractorPath(context: Context, path: String?) {
         prefs(context).edit().putString("logo_right_path", path).apply()
+    }
+
+    // Report Optional Settings
+    fun getIncludeSignature(context: Context): Boolean = prefs(context).getBoolean("report_include_signature", false)
+    fun setIncludeSignature(context: Context, enabled: Boolean) {
+        prefs(context).edit().putBoolean("report_include_signature", enabled).apply()
+    }
+
+    fun getIncludeFooterWatermark(context: Context): Boolean = prefs(context).getBoolean("report_include_footer_wm", false)
+    fun setIncludeFooterWatermark(context: Context, enabled: Boolean) {
+        prefs(context).edit().putBoolean("report_include_footer_wm", enabled).apply()
     }
 
     fun getQcName(context: Context): String =

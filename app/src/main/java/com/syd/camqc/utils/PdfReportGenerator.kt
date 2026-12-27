@@ -16,28 +16,32 @@ import java.text.SimpleDateFormat
 import java.util.*
 
 enum class PdfLayoutMode(val label: String) {
-    GRID_2X2("Grid 2x2 (4 Foto/Hal)"),
     GRID_2X3("Grid 2x3 (6 Foto/Hal)"),
+    GRID_2X2("Grid 2x2 (4 Foto/Hal)"),
     BEFORE_AFTER("Before - After (2 Kolom)")
 }
 
 data class ReportConfig(
-    val title: String = "DOKUMENTASI INSPEKSI PEKERJAAN (QC)",
+    val title: String = "DOKUMENTASI CEKLIS PEKERJAAN",
     val docNumber: String = "",
+    val reportDate: String = "",
     val qcName: String = "Quality Control",
     val mkName: String = "Konsultan Pengawas / MK",
-    val layoutMode: PdfLayoutMode = PdfLayoutMode.GRID_2X2,
-    val logoLeftPath: String? = null,
-    val logoRightPath: String? = null
+    val layoutMode: PdfLayoutMode = PdfLayoutMode.GRID_2X3,
+    val logoOwnerPath: String? = null,
+    val logoConsultantPath: String? = null,
+    val logoContractorPath: String? = null,
+    val includeSignature: Boolean = false,
+    val includeFooterWatermark: Boolean = false
 )
 
 object PdfReportGenerator {
 
     private const val PAGE_WIDTH = 595
     private const val PAGE_HEIGHT = 842
-    private const val MARGIN_H = 34f
-    private const val MARGIN_TOP = 36f
-    private const val MARGIN_BOTTOM = 36f
+    private const val MARGIN_H = 28f
+    private const val MARGIN_TOP = 26f
+    private const val MARGIN_BOTTOM = 26f
 
     fun generate(
         context: Context,
@@ -46,55 +50,93 @@ object PdfReportGenerator {
         photos: List<PhotoRecordEntity>,
         config: ReportConfig
     ): File {
+        val validPhotos = photos.filter { File(it.filePath).let { f -> f.exists() && f.length() > 0L } }
+        require(validPhotos.isNotEmpty()) { "Tidak ada file foto valid untuk di-export." }
+
         val document = PdfDocument()
-        val dateStr = SimpleDateFormat("dd MMMM yyyy", Locale("id", "ID")).format(Date())
+        val effectiveDate = config.reportDate.ifBlank {
+            SimpleDateFormat("EEEE / dd MMMM yyyy", Locale("id", "ID")).format(Date())
+        }
         val contentWidth = PAGE_WIDTH - (MARGIN_H * 2)
 
         val chunks: List<List<Any>> = when (config.layoutMode) {
-            PdfLayoutMode.GRID_2X2 -> photos.chunked(4)
-            PdfLayoutMode.GRID_2X3 -> photos.chunked(6)
-            PdfLayoutMode.BEFORE_AFTER -> pairBeforeAfter(photos).chunked(3)
+            PdfLayoutMode.GRID_2X2 -> validPhotos.chunked(4)
+            PdfLayoutMode.GRID_2X3 -> validPhotos.chunked(6)
+            PdfLayoutMode.BEFORE_AFTER -> pairPhotosForDefectList(validPhotos).chunked(3)
         }
 
         val totalPages = maxOf(1, chunks.size)
 
-        chunks.ifEmpty { listOf(emptyList()) }.forEachIndexed { pageIndex, pageItems ->
+        chunks.forEachIndexed { pageIndex, pageItems ->
             val pageInfo = PdfDocument.PageInfo.Builder(PAGE_WIDTH, PAGE_HEIGHT, pageIndex + 1).create()
             val page = document.startPage(pageInfo)
             val canvas = page.canvas
 
             var cursorY = MARGIN_TOP
             cursorY = if (pageIndex == 0) {
-                drawFullHeader(canvas, project, group, config, dateStr, cursorY, contentWidth)
+                drawOfficialKopHeader(canvas, project, group, config, effectiveDate, cursorY, contentWidth)
             } else {
-                drawContinuationHeader(canvas, project, group, config, cursorY, contentWidth)
+                drawContinuationHeader(canvas, project, group, effectiveDate, cursorY, contentWidth)
             }
-            cursorY += 10f
+
+            cursorY += 6f
 
             val isLastPage = (pageIndex == totalPages - 1)
-            val footerReserve = if (isLastPage) 105f else 28f
-            val availableHeight = (PAGE_HEIGHT - MARGIN_BOTTOM - footerReserve) - cursorY
+            val signatureReserve = if (isLastPage && config.includeSignature) 92f else 0f
+            val footerReserve = 18f
+            val availableHeight = (PAGE_HEIGHT - MARGIN_BOTTOM - footerReserve - signatureReserve) - cursorY
 
             when (config.layoutMode) {
-                PdfLayoutMode.GRID_2X2 -> {
-                    @Suppress("UNCHECKED_CAST")
-                    drawGrid(canvas, pageItems as List<PhotoRecordEntity>, pageIndex * 4, 2, 2, cursorY, contentWidth, availableHeight)
-                }
                 PdfLayoutMode.GRID_2X3 -> {
                     @Suppress("UNCHECKED_CAST")
-                    drawGrid(canvas, pageItems as List<PhotoRecordEntity>, pageIndex * 6, 2, 3, cursorY, contentWidth, availableHeight)
+                    drawOfficialGrid(
+                        canvas = canvas,
+                        items = pageItems as List<PhotoRecordEntity>,
+                        startIndex = pageIndex * 6,
+                        cols = 2,
+                        rows = 3,
+                        startY = cursorY,
+                        contentWidth = contentWidth,
+                        availableHeight = availableHeight
+                    )
+                }
+                PdfLayoutMode.GRID_2X2 -> {
+                    @Suppress("UNCHECKED_CAST")
+                    drawOfficialGrid(
+                        canvas = canvas,
+                        items = pageItems as List<PhotoRecordEntity>,
+                        startIndex = pageIndex * 4,
+                        cols = 2,
+                        rows = 2,
+                        startY = cursorY,
+                        contentWidth = contentWidth,
+                        availableHeight = availableHeight
+                    )
                 }
                 PdfLayoutMode.BEFORE_AFTER -> {
                     @Suppress("UNCHECKED_CAST")
-                    drawBeforeAfterRows(canvas, pageItems as List<Pair<PhotoRecordEntity?, PhotoRecordEntity?>>, pageIndex * 3, cursorY, contentWidth, availableHeight)
+                    drawBeforeAfterRows(
+                        canvas = canvas,
+                        pairs = pageItems as List<Pair<PhotoRecordEntity?, PhotoRecordEntity?>>,
+                        startIndex = pageIndex * 3,
+                        startY = cursorY,
+                        contentWidth = contentWidth,
+                        availableHeight = availableHeight
+                    )
                 }
             }
 
-            if (isLastPage) {
-                drawSignatureBlock(canvas, config, dateStr, PAGE_HEIGHT - MARGIN_BOTTOM - 98f, contentWidth)
+            if (isLastPage && config.includeSignature) {
+                drawSignatureBlock(
+                    canvas = canvas,
+                    config = config,
+                    dateStr = effectiveDate,
+                    topY = PAGE_HEIGHT - MARGIN_BOTTOM - footerReserve - 84f,
+                    contentWidth = contentWidth
+                )
             }
 
-            drawFooter(canvas, pageIndex + 1, totalPages, contentWidth)
+            drawFooter(canvas, pageIndex + 1, totalPages, contentWidth, config.includeFooterWatermark)
             document.finishPage(page)
         }
 
@@ -113,17 +155,46 @@ object PdfReportGenerator {
         return outFile
     }
 
-    private fun pairBeforeAfter(photos: List<PhotoRecordEntity>): List<Pair<PhotoRecordEntity?, PhotoRecordEntity?>> {
+    /**
+     * Memasangkan foto Before & After dengan cerdas berdasarkan Lokasi/As,
+     * dan tetap menyertakan semua foto lainnya agar TIDAK ADA 1 foto pun yang terlewat.
+     */
+    fun pairPhotosForDefectList(photos: List<PhotoRecordEntity>): List<Pair<PhotoRecordEntity?, PhotoRecordEntity?>> {
+        val result = mutableListOf<Pair<PhotoRecordEntity?, PhotoRecordEntity?>>()
+        val remainingAfters = photos.filter { it.status.equals("After", ignoreCase = true) }.toMutableList()
         val befores = photos.filter { it.status.equals("Before", ignoreCase = true) }
-        val afters = photos.filter { it.status.equals("After", ignoreCase = true) }
-        if (befores.isNotEmpty() || afters.isNotEmpty()) {
-            val maxLen = maxOf(befores.size, afters.size)
-            return (0 until maxLen).map { idx -> Pair(befores.getOrNull(idx), afters.getOrNull(idx)) }
+        val others = photos.filter {
+            !it.status.equals("Before", ignoreCase = true) && !it.status.equals("After", ignoreCase = true)
         }
-        return photos.chunked(2).map { chunk -> Pair(chunk.getOrNull(0), chunk.getOrNull(1)) }
+
+        for (b in befores) {
+            val locKey = b.asLocation.trim().lowercase(Locale.ROOT)
+            val matchIdx = if (locKey.isNotEmpty()) {
+                remainingAfters.indexOfFirst { it.asLocation.trim().lowercase(Locale.ROOT) == locKey }
+            } else -1
+            val pairedAfter = when {
+                matchIdx >= 0 -> remainingAfters.removeAt(matchIdx)
+                remainingAfters.isNotEmpty() -> remainingAfters.removeAt(0)
+                else -> null
+            }
+            result.add(Pair(b, pairedAfter))
+        }
+        // Sisa foto After tanpa pasangan Before
+        for (a in remainingAfters) {
+            result.add(Pair(null, a))
+        }
+        // Foto berstatus Progress / Approved tetap ikut (tidak ada yang terlewat)
+        for (o in others) {
+            if (o.status.equals("Approved", ignoreCase = true)) {
+                result.add(Pair(null, o))
+            } else {
+                result.add(Pair(o, null))
+            }
+        }
+        return result
     }
 
-    private fun drawFullHeader(
+    private fun drawOfficialKopHeader(
         canvas: Canvas,
         project: ProjectEntity,
         group: InspectionGroupEntity,
@@ -133,125 +204,132 @@ object PdfReportGenerator {
         contentWidth: Float
     ): Float {
         val borderPaint = Paint().apply {
-            color = Color.parseColor("#1E6F78")
+            color = Color.parseColor("#64748B")
             style = Paint.Style.STROKE
-            strokeWidth = 1.2f
+            strokeWidth = 0.8f
         }
-        val headerBgPaint = Paint().apply {
-            color = Color.parseColor("#1E6F78")
-            style = Paint.Style.FILL
+        val strongLinePaint = Paint().apply {
+            color = Color.parseColor("#1D1D1F")
+            style = Paint.Style.STROKE
+            strokeWidth = 1.0f
         }
-        val logoBgPaint = Paint().apply {
-            color = Color.WHITE
-            style = Paint.Style.FILL
-        }
-        val subBgPaint = Paint().apply {
-            color = Color.parseColor("#F0FAFA")
-            style = Paint.Style.FILL
-        }
-        val titlePaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = Color.WHITE
-            textSize = 11f
-            typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
-            textAlign = Paint.Align.CENTER
-        }
-        val projectPaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = Color.parseColor("#E3FDFD")
-            textSize = 9f
-            typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
-            textAlign = Paint.Align.CENTER
+        val rolePaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.parseColor("#334155")
+            textSize = 6.8f
+            typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.NORMAL)
         }
         val labelPaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = Color.parseColor("#0F172A")
-            textSize = 8.5f
-            typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
+            color = Color.parseColor("#1D1D1F")
+            textSize = 8f
+            typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD)
         }
         val valuePaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = Color.parseColor("#1E293B")
-            textSize = 8.5f
+            color = Color.parseColor("#1D1D1F")
+            textSize = 8f
+            typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.NORMAL)
+        }
+        val titlePaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.parseColor("#1D1D1F")
+            textSize = 11f
+            typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD)
+            textAlign = Paint.Align.CENTER
         }
 
-        val bannerHeight = 46f
-        canvas.drawRect(MARGIN_H, startY, MARGIN_H + contentWidth, startY + bannerHeight, headerBgPaint)
+        // 1. 3-Column Logo Bar: Owner | Konsultan MK | Kontraktor Pelaksana
+        val logoBarH = 54f
+        val col3W = contentWidth / 3f
+        canvas.drawRect(MARGIN_H, startY, MARGIN_H + contentWidth, startY + logoBarH, borderPaint)
+        canvas.drawLine(MARGIN_H + col3W, startY, MARGIN_H + col3W, startY + logoBarH, borderPaint)
+        canvas.drawLine(MARGIN_H + col3W * 2f, startY, MARGIN_H + col3W * 2f, startY + logoBarH, borderPaint)
 
-        // Logo Kiri (jika ada)
-        if (!config.logoLeftPath.isNullOrBlank() && File(config.logoLeftPath).exists()) {
-            val leftRect = RectF(MARGIN_H + 4f, startY + 4f, MARGIN_H + 42f, startY + bannerHeight - 4f)
-            canvas.drawRoundRect(leftRect, 4f, 4f, logoBgPaint)
-            drawPhotoInRect(canvas, config.logoLeftPath, RectF(leftRect.left + 2f, leftRect.top + 2f, leftRect.right - 2f, leftRect.bottom - 2f))
+        val slots = listOf(
+            Triple(0, "Owner :", config.logoOwnerPath),
+            Triple(1, "Konsultan MK :", config.logoConsultantPath),
+            Triple(2, "Kontraktor Pelaksana :", config.logoContractorPath)
+        )
+        slots.forEach { (idx, label, logoPath) ->
+            val xLeft = MARGIN_H + idx * col3W
+            canvas.drawText(label, xLeft + 5f, startY + 9f, rolePaint)
+            if (!logoPath.isNullOrBlank() && File(logoPath).exists()) {
+                val rect = RectF(xLeft + 8f, startY + 12f, xLeft + col3W - 8f, startY + logoBarH - 4f)
+                drawBitmapFitCenter(canvas, logoPath, rect, maxDecode = 600)
+            }
         }
 
-        // Logo Kanan (jika ada)
-        if (!config.logoRightPath.isNullOrBlank() && File(config.logoRightPath).exists()) {
-            val rightRect = RectF(MARGIN_H + contentWidth - 42f, startY + 4f, MARGIN_H + contentWidth - 4f, startY + bannerHeight - 4f)
-            canvas.drawRoundRect(rightRect, 4f, 4f, logoBgPaint)
-            drawPhotoInRect(canvas, config.logoRightPath, RectF(rightRect.left + 2f, rightRect.top + 2f, rightRect.right - 2f, rightRect.bottom - 2f))
+        // 2. Metadata Rows (Proyek / Lokasi, Hari/Tanggal / Kegiatan, optional No. Dokumen / Jenis Pekerjaan)
+        val metaTop = startY + logoBarH
+        val rowH = 15f
+        val hasDocNo = config.docNumber.isNotBlank()
+        val metaRows = if (hasDocNo) 3 else 2
+        val metaH = rowH * metaRows
+        val midX = MARGIN_H + contentWidth * 0.50f
+
+        canvas.drawRect(MARGIN_H, metaTop, MARGIN_H + contentWidth, metaTop + metaH, borderPaint)
+        canvas.drawLine(midX, metaTop, midX, metaTop + metaH, borderPaint)
+
+        // Row 1
+        canvas.drawText("Proyek", MARGIN_H + 5f, metaTop + 11f, labelPaint)
+        canvas.drawText(": ${project.name.take(40)}", MARGIN_H + 68f, metaTop + 11f, valuePaint)
+        canvas.drawText("Lokasi", midX + 5f, metaTop + 11f, labelPaint)
+        canvas.drawText(": ${project.location.take(36)}", midX + 68f, metaTop + 11f, valuePaint)
+
+        // Row 2
+        canvas.drawText("Hari / Tanggal", MARGIN_H + 5f, metaTop + rowH + 11f, labelPaint)
+        canvas.drawText(": ${dateStr.take(38)}", MARGIN_H + 68f, metaTop + rowH + 11f, valuePaint)
+        canvas.drawText("Kegiatan", midX + 5f, metaTop + rowH + 11f, labelPaint)
+        canvas.drawText(": ${group.itemName.take(36)}", midX + 68f, metaTop + rowH + 11f, valuePaint)
+
+        // Row 3 (Optional No. Dokumen & Jenis Pekerjaan)
+        if (hasDocNo) {
+            canvas.drawText("No. Dokumen", MARGIN_H + 5f, metaTop + rowH * 2f + 11f, labelPaint)
+            canvas.drawText(": ${config.docNumber.take(38)}", MARGIN_H + 68f, metaTop + rowH * 2f + 11f, valuePaint)
+            canvas.drawText("Jenis Pekerjaan", midX + 5f, metaTop + rowH * 2f + 11f, labelPaint)
+            canvas.drawText(": ${group.division}", midX + 68f, metaTop + rowH * 2f + 11f, valuePaint)
         }
 
+        // 3. Document Title Banner (Clean white with crisp top & bottom hairline)
+        val titleTop = metaTop + metaH
+        val titleH = 22f
+        canvas.drawLine(MARGIN_H, titleTop, MARGIN_H + contentWidth, titleTop, strongLinePaint)
         canvas.drawText(
             config.title.uppercase(Locale.getDefault()),
             MARGIN_H + contentWidth / 2f,
-            startY + 20f,
+            titleTop + 15f,
             titlePaint
         )
-        canvas.drawText(
-            "${project.name.uppercase(Locale.getDefault())}  —  ${project.location}",
-            MARGIN_H + contentWidth / 2f,
-            startY + 35f,
-            projectPaint
-        )
+        canvas.drawLine(MARGIN_H, titleTop + titleH, MARGIN_H + contentWidth, titleTop + titleH, strongLinePaint)
 
-        val metaTop = startY + bannerHeight
-        val rowH = 18f
-        val metaHeight = rowH * 2
-        val midX = MARGIN_H + contentWidth * 0.56f
-
-        canvas.drawRect(MARGIN_H, metaTop, MARGIN_H + contentWidth, metaTop + metaHeight, subBgPaint)
-        canvas.drawRect(MARGIN_H, metaTop, MARGIN_H + contentWidth, metaTop + metaHeight, borderPaint)
-        canvas.drawLine(MARGIN_H, metaTop + rowH, MARGIN_H + contentWidth, metaTop + rowH, borderPaint)
-        canvas.drawLine(midX, metaTop, midX, metaTop + metaHeight, borderPaint)
-
-        canvas.drawText("No. Dokumen :", MARGIN_H + 6f, metaTop + 12f, labelPaint)
-        canvas.drawText(config.docNumber.ifBlank { "-" }, MARGIN_H + 72f, metaTop + 12f, valuePaint)
-        canvas.drawText("Divisi :", midX + 6f, metaTop + 12f, labelPaint)
-        canvas.drawText(group.division, midX + 45f, metaTop + 12f, valuePaint)
-
-        canvas.drawText("Item Pekerjaan :", MARGIN_H + 6f, metaTop + rowH + 12f, labelPaint)
-        canvas.drawText(group.itemName.take(36), MARGIN_H + 78f, metaTop + rowH + 12f, valuePaint)
-        canvas.drawText("Tanggal :", midX + 6f, metaTop + rowH + 12f, labelPaint)
-        canvas.drawText(dateStr, midX + 48f, metaTop + rowH + 12f, valuePaint)
-
-        return metaTop + metaHeight
+        return titleTop + titleH
     }
 
     private fun drawContinuationHeader(
         canvas: Canvas,
         project: ProjectEntity,
         group: InspectionGroupEntity,
-        config: ReportConfig,
+        dateStr: String,
         startY: Float,
         contentWidth: Float
     ): Float {
         val paint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = Color.parseColor("#1E6F78")
-            textSize = 9f
-            typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
+            color = Color.parseColor("#1D1D1F")
+            textSize = 8.5f
+            typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD)
         }
         val linePaint = Paint().apply {
-            color = Color.parseColor("#71C9CE")
-            strokeWidth = 1f
+            color = Color.parseColor("#94A3B8")
+            strokeWidth = 0.8f
         }
         canvas.drawText(
-            "${project.name} • [${group.division}] ${group.itemName} (${config.docNumber})",
+            "${project.name} • ${group.itemName} ($dateStr)",
             MARGIN_H,
             startY + 10f,
             paint
         )
-        canvas.drawLine(MARGIN_H, startY + 15f, MARGIN_H + contentWidth, startY + 15f, linePaint)
-        return startY + 18f
+        canvas.drawLine(MARGIN_H, startY + 14f, MARGIN_H + contentWidth, startY + 14f, linePaint)
+        return startY + 16f
     }
 
-    private fun drawGrid(
+    private fun drawOfficialGrid(
         canvas: Canvas,
         items: List<PhotoRecordEntity>,
         startIndex: Int,
@@ -261,45 +339,76 @@ object PdfReportGenerator {
         contentWidth: Float,
         availableHeight: Float
     ) {
-        val gap = 10f
-        val cellWidth = (contentWidth - gap * (cols - 1)) / cols
-        val cellHeight = (availableHeight - gap * (rows - 1)) / rows
-        val captionHeight = if (rows == 2) 48f else 38f
-        val photoMaxH = (cellHeight - captionHeight - 8f).coerceAtLeast(60f)
+        val cellWidth = contentWidth / cols
+        val cellHeight = availableHeight / rows
 
         val borderPaint = Paint().apply {
+            color = Color.parseColor("#94A3B8")
+            style = Paint.Style.STROKE
+            strokeWidth = 0.7f
+        }
+        val innerBorderPaint = Paint().apply {
             color = Color.parseColor("#CBD5E1")
             style = Paint.Style.STROKE
-            strokeWidth = 0.8f
+            strokeWidth = 0.6f
         }
-        val captionTitlePaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = Color.parseColor("#0F172A")
+        val docHeaderPaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.parseColor("#1D1D1F")
+            textSize = if (rows == 2) 9.5f else 8.5f
+            typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD)
+            textAlign = Paint.Align.CENTER
+        }
+        val captionPaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.parseColor("#1D1D1F")
             textSize = if (rows == 2) 8.5f else 7.8f
-            typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
-        }
-        val captionBodyPaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = Color.parseColor("#334155")
-            textSize = if (rows == 2) 8f else 7.2f
+            typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.NORMAL)
         }
 
         items.forEachIndexed { idx, photo ->
             val r = idx / cols
             val c = idx % cols
-            val left = MARGIN_H + c * (cellWidth + gap)
-            val top = startY + r * (cellHeight + gap)
+            val left = MARGIN_H + c * cellWidth
+            val top = startY + r * cellHeight
 
+            // Outer cell border
             canvas.drawRect(left, top, left + cellWidth, top + cellHeight, borderPaint)
 
-            val photoRect = RectF(left + 4f, top + 4f, left + cellWidth - 4f, top + 4f + photoMaxH)
-            drawPhotoInRect(canvas, photo.filePath, photoRect)
+            // Top centered title: Dokumentasi 1, Dokumentasi 2, ...
+            val docNum = startIndex + idx + 1
+            canvas.drawText("Dokumentasi $docNum", left + cellWidth / 2f, top + 13f, docHeaderPaint)
 
-            val capTop = top + photoMaxH + 8f
-            val num = startIndex + idx + 1
-            val headerLine = "$num. ${photo.asLocation.ifBlank { "-" }} [${photo.status}]"
-            canvas.drawText(headerLine.take(40), left + 6f, capTop + 9f, captionTitlePaint)
+            // Caption is STRICTLY OPTIONAL (no forced "Dokumentasi Inspeksi Lapangan"!)
+            val captionText = photo.note.trim()
+            val hasCaption = captionText.isNotEmpty()
+            val captionBoxH = if (hasCaption) (if (rows == 2) 28f else 22f) else 0f
+            val bottomPad = if (hasCaption) captionBoxH + 10f else 8f
 
-            val noteText = photo.note.ifBlank { "Dokumentasi inspeksi lapangan." }
-            drawMultilineText(canvas, noteText, captionBodyPaint, left + 6f, capTop + 13f, (cellWidth - 12f).toInt(), if (rows == 2) 3 else 2)
+            val photoRect = RectF(
+                left + 10f,
+                top + 18f,
+                left + cellWidth - 10f,
+                top + cellHeight - bottomPad
+            )
+            drawBitmapFitCenter(canvas, photo.filePath, photoRect, maxDecode = 950)
+
+            if (hasCaption) {
+                val capLeft = left + 10f
+                val capRight = left + cellWidth - 10f
+                val capBottom = top + cellHeight - 5f
+                val capTop = capBottom - captionBoxH
+                canvas.drawRect(capLeft, capTop, capRight, capBottom, innerBorderPaint)
+
+                val layout = StaticLayout.Builder
+                    .obtain(captionText, 0, captionText.length, captionPaint, (capRight - capLeft - 8f).toInt().coerceAtLeast(20))
+                    .setAlignment(Layout.Alignment.ALIGN_CENTER)
+                    .setMaxLines(2)
+                    .build()
+                val textY = capTop + ((captionBoxH - layout.height) / 2f).coerceAtLeast(2f)
+                canvas.save()
+                canvas.translate(capLeft + 4f, textY)
+                layout.draw(canvas)
+                canvas.restore()
+            }
         }
     }
 
@@ -312,19 +421,19 @@ object PdfReportGenerator {
         availableHeight: Float
     ) {
         val headerH = 20f
-        val colW = (contentWidth - 8f) / 2f
-        val headerBg = Paint().apply { color = Color.parseColor("#E3FDFD"); style = Paint.Style.FILL }
-        val borderPaint = Paint().apply { color = Color.parseColor("#94A3B8"); style = Paint.Style.STROKE; strokeWidth = 0.8f }
+        val colW = contentWidth / 2f
+        val headerBg = Paint().apply { color = Color.parseColor("#F5F5F7"); style = Paint.Style.FILL }
+        val borderPaint = Paint().apply { color = Color.parseColor("#94A3B8"); style = Paint.Style.STROKE; strokeWidth = 0.7f }
         val headText = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = Color.parseColor("#0F172A")
+            color = Color.parseColor("#1D1D1F")
             textSize = 8.5f
-            typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
+            typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD)
             textAlign = Paint.Align.CENTER
         }
         val capTitle = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = Color.parseColor("#0F172A")
+            color = Color.parseColor("#1D1D1F")
             textSize = 8f
-            typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
+            typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD)
         }
         val capBody = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
             color = Color.parseColor("#334155")
@@ -335,42 +444,64 @@ object PdfReportGenerator {
         canvas.drawRect(MARGIN_H, startY, MARGIN_H + colW, startY + headerH, borderPaint)
         canvas.drawText("SEBELUM PERBAIKAN (BEFORE)", MARGIN_H + colW / 2f, startY + 13f, headText)
 
-        val rightX = MARGIN_H + colW + 8f
+        val rightX = MARGIN_H + colW
         canvas.drawRect(rightX, startY, rightX + colW, startY + headerH, headerBg)
         canvas.drawRect(rightX, startY, rightX + colW, startY + headerH, borderPaint)
         canvas.drawText("SESUDAH PERBAIKAN (AFTER)", rightX + colW / 2f, startY + 13f, headText)
 
-        val rowGap = 8f
-        val rowH = ((availableHeight - headerH - rowGap * 3) / 3f).coerceAtLeast(120f)
-        val photoH = rowH - 42f
+        val rowH = ((availableHeight - headerH) / 3f).coerceAtLeast(110f)
 
         pairs.forEachIndexed { idx, (before, after) ->
-            val top = startY + headerH + 6f + idx * (rowH + rowGap)
+            val top = startY + headerH + idx * rowH
             val num = startIndex + idx + 1
 
             listOf(Pair(MARGIN_H, before), Pair(rightX, after)).forEach { (x, photo) ->
                 canvas.drawRect(x, top, x + colW, top + rowH, borderPaint)
                 if (photo != null) {
-                    drawPhotoInRect(canvas, photo.filePath, RectF(x + 4f, top + 4f, x + colW - 4f, top + 4f + photoH))
-                    canvas.drawText("$num. ${photo.asLocation.ifBlank { "-" }} (${photo.status})", x + 6f, top + photoH + 15f, capTitle)
-                    drawMultilineText(canvas, photo.note.ifBlank { "-" }, capBody, x + 6f, top + photoH + 19f, (colW - 12f).toInt(), 2)
+                    val hasNote = photo.note.isNotBlank()
+                    val textReserve = if (hasNote) 36f else 18f
+                    val photoRect = RectF(x + 6f, top + 6f, x + colW - 6f, top + rowH - textReserve)
+                    drawBitmapFitCenter(canvas, photo.filePath, photoRect, maxDecode = 900)
+
+                    val locLine = buildString {
+                        append("$num. ")
+                        if (photo.asLocation.isNotBlank()) append("${photo.asLocation} ")
+                        append("[${photo.status}]")
+                    }
+                    canvas.drawText(locLine.take(44), x + 8f, top + rowH - textReserve + 12f, capTitle)
+
+                    if (hasNote) {
+                        val layout = StaticLayout.Builder
+                            .obtain(photo.note.trim(), 0, photo.note.trim().length, capBody, (colW - 16f).toInt().coerceAtLeast(20))
+                            .setAlignment(Layout.Alignment.ALIGN_NORMAL)
+                            .setMaxLines(2)
+                            .build()
+                        canvas.save()
+                        canvas.translate(x + 8f, top + rowH - textReserve + 16f)
+                        layout.draw(canvas)
+                        canvas.restore()
+                    }
                 } else {
-                    canvas.drawText("Belum ada foto", x + colW / 2f, top + rowH / 2f, headText)
+                    canvas.drawText("-", x + colW / 2f, top + rowH / 2f, headText)
                 }
             }
         }
     }
 
-    private fun drawPhotoInRect(canvas: Canvas, filePath: String, targetRect: RectF) {
+    private fun drawBitmapFitCenter(canvas: Canvas, filePath: String, targetRect: RectF, maxDecode: Int) {
         val file = File(filePath)
-        if (!file.exists()) return
+        if (!file.exists() || file.length() == 0L) return
+
         val opts = BitmapFactory.Options().apply { inJustDecodeBounds = true }
         BitmapFactory.decodeFile(filePath, opts)
+        if (opts.outWidth <= 0 || opts.outHeight <= 0) return
+
         var sample = 1
-        while (opts.outWidth / sample > 900 || opts.outHeight / sample > 900) {
+        while (opts.outWidth / sample > maxDecode || opts.outHeight / sample > maxDecode) {
             sample *= 2
         }
         val bmp = BitmapFactory.decodeFile(filePath, BitmapFactory.Options().apply { inSampleSize = sample }) ?: return
+
         val bmpRatio = bmp.width.toFloat() / bmp.height.toFloat()
         val boxRatio = targetRect.width() / targetRect.height()
 
@@ -387,25 +518,6 @@ object PdfReportGenerator {
         bmp.recycle()
     }
 
-    private fun drawMultilineText(
-        canvas: Canvas,
-        text: String,
-        paint: TextPaint,
-        x: Float,
-        y: Float,
-        maxWidth: Int,
-        maxLines: Int
-    ) {
-        val layout = StaticLayout.Builder.obtain(text, 0, text.length, paint, maxWidth.coerceAtLeast(20))
-            .setAlignment(Layout.Alignment.ALIGN_NORMAL)
-            .setMaxLines(maxLines)
-            .build()
-        canvas.save()
-        canvas.translate(x, y)
-        layout.draw(canvas)
-        canvas.restore()
-    }
-
     private fun drawSignatureBlock(
         canvas: Canvas,
         config: ReportConfig,
@@ -415,48 +527,56 @@ object PdfReportGenerator {
     ) {
         val colW = contentWidth / 2f
         val borderPaint = Paint().apply {
-            color = Color.parseColor("#CBD5E1")
+            color = Color.parseColor("#94A3B8")
             style = Paint.Style.STROKE
-            strokeWidth = 0.8f
+            strokeWidth = 0.7f
         }
         val labelPaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
             color = Color.parseColor("#334155")
-            textSize = 8.5f
+            textSize = 8f
             textAlign = Paint.Align.CENTER
         }
         val boldPaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = Color.parseColor("#0F172A")
-            textSize = 9f
-            typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
+            color = Color.parseColor("#1D1D1F")
+            textSize = 8.5f
+            typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD)
             textAlign = Paint.Align.CENTER
         }
 
-        val boxH = 82f
+        val boxH = 78f
         canvas.drawRect(MARGIN_H, topY, MARGIN_H + contentWidth, topY + boxH, borderPaint)
         canvas.drawLine(MARGIN_H + colW, topY, MARGIN_H + colW, topY + boxH, borderPaint)
 
         val leftCx = MARGIN_H + colW / 2f
         val rightCx = MARGIN_H + colW + colW / 2f
 
-        canvas.drawText("Diperiksa Oleh,", leftCx, topY + 14f, labelPaint)
-        canvas.drawText("Quality Control (Kontraktor)", leftCx, topY + 25f, boldPaint)
-        canvas.drawText(config.qcName.ifBlank { "____________________" }, leftCx, topY + 66f, boldPaint)
-        canvas.drawText("Tanggal: $dateStr", leftCx, topY + 76f, labelPaint)
+        canvas.drawText("Diperiksa Oleh,", leftCx, topY + 13f, labelPaint)
+        canvas.drawText("Quality Control (Kontraktor)", leftCx, topY + 24f, boldPaint)
+        canvas.drawText(config.qcName.ifBlank { "____________________" }, leftCx, topY + 62f, boldPaint)
+        canvas.drawText(dateStr, leftCx, topY + 72f, labelPaint)
 
-        canvas.drawText("Disetujui Oleh,", rightCx, topY + 14f, labelPaint)
-        canvas.drawText("Konsultan Pengawas / MK", rightCx, topY + 25f, boldPaint)
-        canvas.drawText(config.mkName.ifBlank { "____________________" }, rightCx, topY + 66f, boldPaint)
-        canvas.drawText("Tanggal: $dateStr", rightCx, topY + 76f, labelPaint)
+        canvas.drawText("Disetujui Oleh,", rightCx, topY + 13f, labelPaint)
+        canvas.drawText("Konsultan Pengawas / MK", rightCx, topY + 24f, boldPaint)
+        canvas.drawText(config.mkName.ifBlank { "____________________" }, rightCx, topY + 62f, boldPaint)
+        canvas.drawText(dateStr, rightCx, topY + 72f, labelPaint)
     }
 
-    private fun drawFooter(canvas: Canvas, pageNum: Int, totalPages: Int, contentWidth: Float) {
+    private fun drawFooter(
+        canvas: Canvas,
+        pageNum: Int,
+        totalPages: Int,
+        contentWidth: Float,
+        includeWatermark: Boolean
+    ) {
         val footerPaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = Color.parseColor("#64748B")
-            textSize = 7.5f
+            color = Color.parseColor("#6E6E73")
+            textSize = 7.2f
         }
         val rightPaint = TextPaint(footerPaint).apply { textAlign = Paint.Align.RIGHT }
-        val y = PAGE_HEIGHT - 18f
-        canvas.drawText("Dicetak otomatis via CamQC (Offline-First)", MARGIN_H, y, footerPaint)
+        val y = PAGE_HEIGHT - 14f
+        if (includeWatermark) {
+            canvas.drawText("Dicetak otomatis via CamQC", MARGIN_H, y, footerPaint)
+        }
         canvas.drawText("Halaman $pageNum dari $totalPages", MARGIN_H + contentWidth, y, rightPaint)
     }
 }

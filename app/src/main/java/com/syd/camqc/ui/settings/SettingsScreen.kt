@@ -2,6 +2,8 @@ package com.syd.camqc.ui.settings
 
 import android.content.Context
 import android.content.Intent
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
 import android.net.Uri
 import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -10,7 +12,6 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
@@ -20,16 +21,15 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Brush
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import androidx.core.content.FileProvider
 import coil.compose.AsyncImage
 import com.syd.camqc.BuildConfig
+import com.syd.camqc.ui.theme.*
 import com.syd.camqc.utils.BackupManager
 import com.syd.camqc.utils.PrefsManager
 import com.syd.camqc.utils.WatermarkPosition
@@ -42,7 +42,6 @@ import java.io.FileOutputStream
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun SettingsScreen(
-    isDarkMode: Boolean,
     onBack: () -> Unit
 ) {
     val context = LocalContext.current
@@ -51,28 +50,57 @@ fun SettingsScreen(
     var showProject by remember { mutableStateOf(PrefsManager.getShowProject(context)) }
     var showGps by remember { mutableStateOf(PrefsManager.getShowGps(context)) }
     var wmPos by remember { mutableStateOf(PrefsManager.getWatermarkPosition(context)) }
-    var logoLeft by remember { mutableStateOf(PrefsManager.getLogoLeftPath(context)) }
-    var logoRight by remember { mutableStateOf(PrefsManager.getLogoRightPath(context)) }
+
+    var logoOwner by remember { mutableStateOf(PrefsManager.getLogoOwnerPath(context)) }
+    var logoConsultant by remember { mutableStateOf(PrefsManager.getLogoConsultantPath(context)) }
+    var logoContractor by remember { mutableStateOf(PrefsManager.getLogoContractorPath(context)) }
+    var logoRefreshKey by remember { mutableIntStateOf(0) }
     var isBusy by remember { mutableStateOf(false) }
 
-    val pickLeftLogo = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
+    val pickOwnerLogo = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
         if (uri != null) {
-            val saved = copyUriToInternal(context, uri, "logo_left.png")
-            if (saved != null) {
-                PrefsManager.setLogoLeftPath(context, saved)
-                logoLeft = saved
-                Toast.makeText(context, "Logo Kiri disimpan", Toast.LENGTH_SHORT).show()
+            scope.launch {
+                val saved = withContext(Dispatchers.IO) { saveSanitizedLogo(context, uri, "logo_owner.png") }
+                if (saved != null) {
+                    PrefsManager.setLogoOwnerPath(context, saved)
+                    logoOwner = saved
+                    logoRefreshKey++
+                    Toast.makeText(context, "Logo Owner disimpan", Toast.LENGTH_SHORT).show()
+                } else {
+                    Toast.makeText(context, "Gagal membaca gambar logo", Toast.LENGTH_SHORT).show()
+                }
             }
         }
     }
 
-    val pickRightLogo = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
+    val pickConsultantLogo = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
         if (uri != null) {
-            val saved = copyUriToInternal(context, uri, "logo_right.png")
-            if (saved != null) {
-                PrefsManager.setLogoRightPath(context, saved)
-                logoRight = saved
-                Toast.makeText(context, "Logo Kanan disimpan", Toast.LENGTH_SHORT).show()
+            scope.launch {
+                val saved = withContext(Dispatchers.IO) { saveSanitizedLogo(context, uri, "logo_consultant.png") }
+                if (saved != null) {
+                    PrefsManager.setLogoConsultantPath(context, saved)
+                    logoConsultant = saved
+                    logoRefreshKey++
+                    Toast.makeText(context, "Logo Konsultan MK disimpan", Toast.LENGTH_SHORT).show()
+                } else {
+                    Toast.makeText(context, "Gagal membaca gambar logo", Toast.LENGTH_SHORT).show()
+                }
+            }
+        }
+    }
+
+    val pickContractorLogo = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
+        if (uri != null) {
+            scope.launch {
+                val saved = withContext(Dispatchers.IO) { saveSanitizedLogo(context, uri, "logo_contractor.png") }
+                if (saved != null) {
+                    PrefsManager.setLogoContractorPath(context, saved)
+                    logoContractor = saved
+                    logoRefreshKey++
+                    Toast.makeText(context, "Logo Kontraktor disimpan", Toast.LENGTH_SHORT).show()
+                } else {
+                    Toast.makeText(context, "Gagal membaca gambar logo", Toast.LENGTH_SHORT).show()
+                }
             }
         }
     }
@@ -99,72 +127,103 @@ fun SettingsScreen(
         }
     }
 
-    val bgGradient = if (isDarkMode) {
-        Brush.verticalGradient(listOf(Color(0xFF0F172A), Color(0xFF162B36)))
-    } else {
-        Brush.verticalGradient(listOf(Color(0xFFE3FDFD), Color(0xFFCBF1F5)))
-    }
-
     Scaffold(
-        containerColor = Color.Transparent,
+        containerColor = MaterialTheme.colorScheme.background,
+        contentColor = MaterialTheme.colorScheme.onBackground,
         topBar = {
-            TopAppBar(
-                title = {
-                    Column {
-                        Text("Pengaturan CamQC", fontWeight = FontWeight.Bold, fontSize = 18.sp)
-                        Text(
-                            "v${BuildConfig.VERSION_NAME} • Kop, Watermark & Backup",
-                            fontSize = 12.sp,
-                            color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.7f)
-                        )
-                    }
-                },
-                navigationIcon = {
-                    IconButton(onClick = onBack) {
-                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Kembali")
-                    }
-                },
-                colors = TopAppBarDefaults.topAppBarColors(containerColor = Color.Transparent)
-            )
+            Column {
+                TopAppBar(
+                    title = {
+                        Column {
+                            Text(
+                                "Pengaturan",
+                                style = MaterialTheme.typography.titleLarge,
+                                color = MaterialTheme.colorScheme.onSurface
+                            )
+                            Text(
+                                "CamQC v${BuildConfig.VERSION_NAME}",
+                                style = MaterialTheme.typography.labelMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                    },
+                    navigationIcon = {
+                        IconButton(onClick = onBack) {
+                            Icon(
+                                Icons.AutoMirrored.Filled.ArrowBack,
+                                contentDescription = "Kembali",
+                                tint = MaterialTheme.colorScheme.onSurface
+                            )
+                        }
+                    },
+                    colors = TopAppBarDefaults.topAppBarColors(
+                        containerColor = MaterialTheme.colorScheme.surface
+                    )
+                )
+                HorizontalDivider(thickness = 1.dp, color = MaterialTheme.colorScheme.outline)
+            }
         }
     ) { padding ->
         Column(
             modifier = Modifier
                 .fillMaxSize()
-                .background(bgGradient)
                 .padding(padding)
                 .verticalScroll(rememberScrollState())
-                .padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(14.dp)
+                .padding(horizontal = 20.dp, vertical = 18.dp),
+            verticalArrangement = Arrangement.spacedBy(16.dp)
         ) {
-            // 1. Logo Kop PDF
-            Card(
-                shape = RoundedCornerShape(16.dp),
-                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface.copy(alpha = 0.92f))
+            // 1. 3 Logo Kop Surat (Owner | Konsultan MK | Kontraktor)
+            Surface(
+                shape = AppleShapes.Card,
+                color = MaterialTheme.colorScheme.surface,
+                contentColor = MaterialTheme.colorScheme.onSurface,
+                border = AppleHairlineBorder()
             ) {
                 Column(
-                    modifier = Modifier.padding(16.dp),
-                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                    modifier = Modifier.padding(20.dp),
+                    verticalArrangement = Arrangement.spacedBy(14.dp)
                 ) {
-                    Text("Logo Kop Surat PDF", fontWeight = FontWeight.Bold, fontSize = 15.sp, color = MaterialTheme.colorScheme.primary)
-                    Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Text(
+                        "Logo Kop Surat (PDF & Excel)",
+                        style = MaterialTheme.typography.titleMedium,
+                        color = MaterialTheme.colorScheme.onSurface
+                    )
+                    Text(
+                        "Posisi otomatis: Kiri (Owner), Tengah (Konsultan MK), Kanan (Kontraktor Pelaksana).",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                         LogoSlot(
-                            title = "Logo Kiri (Owner)",
-                            path = logoLeft,
-                            onPick = { pickLeftLogo.launch("image/*") },
+                            title = "Owner\n(Kiri)",
+                            path = logoOwner,
+                            refreshKey = logoRefreshKey,
+                            onPick = { pickOwnerLogo.launch("image/*") },
                             onClear = {
-                                PrefsManager.setLogoLeftPath(context, null)
-                                logoLeft = null
+                                PrefsManager.setLogoOwnerPath(context, null)
+                                logoOwner = null
                             },
                             modifier = Modifier.weight(1f)
                         )
                         LogoSlot(
-                            title = "Logo Kanan (Kontraktor)",
-                            path = logoRight,
-                            onPick = { pickRightLogo.launch("image/*") },
+                            title = "Konsultan MK\n(Tengah)",
+                            path = logoConsultant,
+                            refreshKey = logoRefreshKey,
+                            onPick = { pickConsultantLogo.launch("image/*") },
                             onClear = {
-                                PrefsManager.setLogoRightPath(context, null)
-                                logoRight = null
+                                PrefsManager.setLogoConsultantPath(context, null)
+                                logoConsultant = null
+                            },
+                            modifier = Modifier.weight(1f)
+                        )
+                        LogoSlot(
+                            title = "Kontraktor\n(Kanan)",
+                            path = logoContractor,
+                            refreshKey = logoRefreshKey,
+                            onPick = { pickContractorLogo.launch("image/*") },
+                            onClear = {
+                                PrefsManager.setLogoContractorPath(context, null)
+                                logoContractor = null
                             },
                             modifier = Modifier.weight(1f)
                         )
@@ -172,23 +231,29 @@ fun SettingsScreen(
                 }
             }
 
-            // 2. Pengaturan Watermark
-            Card(
-                shape = RoundedCornerShape(16.dp),
-                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface.copy(alpha = 0.92f))
+            // 2. Pengaturan Watermark Foto
+            Surface(
+                shape = AppleShapes.Card,
+                color = MaterialTheme.colorScheme.surface,
+                contentColor = MaterialTheme.colorScheme.onSurface,
+                border = AppleHairlineBorder()
             ) {
                 Column(
-                    modifier = Modifier.padding(16.dp),
-                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                    modifier = Modifier.padding(20.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
-                    Text("Kustomisasi Watermark Foto", fontWeight = FontWeight.Bold, fontSize = 15.sp, color = MaterialTheme.colorScheme.primary)
+                    Text(
+                        "Watermark Foto Lapangan",
+                        style = MaterialTheme.typography.titleMedium,
+                        color = MaterialTheme.colorScheme.onSurface
+                    )
 
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Text("Tampilkan Nama Proyek", fontSize = 14.sp)
+                        Text("Tampilkan Nama Proyek", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurface)
                         Switch(
                             checked = showProject,
                             onCheckedChange = {
@@ -198,12 +263,14 @@ fun SettingsScreen(
                         )
                     }
 
+                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Text("Tampilkan Koordinat GPS", fontSize = 14.sp)
+                        Text("Tampilkan Koordinat GPS", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurface)
                         Switch(
                             checked = showGps,
                             onCheckedChange = {
@@ -213,7 +280,9 @@ fun SettingsScreen(
                         )
                     }
 
-                    Text("Posisi Stempel:", fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+
+                    Text("Posisi Stempel:", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurface)
                     Row(
                         modifier = Modifier.horizontalScroll(rememberScrollState()),
                         horizontalArrangement = Arrangement.spacedBy(8.dp)
@@ -225,7 +294,9 @@ fun SettingsScreen(
                                     wmPos = pos
                                     PrefsManager.setWatermarkPosition(context, pos)
                                 },
-                                label = { Text(pos.label, fontSize = 12.sp) }
+                                label = { Text(pos.label, style = MaterialTheme.typography.labelMedium) },
+                                shape = AppleShapes.Pill,
+                                colors = appleFilterChipColors()
                             )
                         }
                     }
@@ -233,19 +304,25 @@ fun SettingsScreen(
             }
 
             // 3. Backup & Restore ZIP
-            Card(
-                shape = RoundedCornerShape(16.dp),
-                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface.copy(alpha = 0.92f))
+            Surface(
+                shape = AppleShapes.Card,
+                color = MaterialTheme.colorScheme.surface,
+                contentColor = MaterialTheme.colorScheme.onSurface,
+                border = AppleHairlineBorder()
             ) {
                 Column(
-                    modifier = Modifier.padding(16.dp),
-                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                    modifier = Modifier.padding(20.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
-                    Text("Backup & Restore Data (ZIP)", fontWeight = FontWeight.Bold, fontSize = 15.sp, color = MaterialTheme.colorScheme.primary)
                     Text(
-                        "Simpan seluruh database proyek dan foto inspeksi ke 1 file ZIP agar aman saat ganti HP atau arsip ke laptop.",
-                        fontSize = 12.sp,
-                        color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.72f)
+                        "Backup & Restore Offline (ZIP)",
+                        style = MaterialTheme.typography.titleMedium,
+                        color = MaterialTheme.colorScheme.onSurface
+                    )
+                    Text(
+                        "Cadangkan seluruh database proyek dan foto dokumentasi ke satu file ZIP untuk arsip laptop atau pindah perangkat.",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
 
                     Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -272,9 +349,10 @@ fun SettingsScreen(
                                 }
                             },
                             enabled = !isBusy,
+                            shape = AppleShapes.Pill,
                             modifier = Modifier.weight(1f)
                         ) {
-                            Icon(Icons.Default.Backup, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Icon(Icons.Default.Backup, contentDescription = null, modifier = Modifier.size(16.dp))
                             Spacer(modifier = Modifier.width(6.dp))
                             Text("Backup ZIP")
                         }
@@ -282,9 +360,11 @@ fun SettingsScreen(
                         OutlinedButton(
                             onClick = { restorePicker.launch(arrayOf("application/zip", "application/octet-stream")) },
                             enabled = !isBusy,
+                            shape = AppleShapes.Pill,
+                            border = androidx.compose.foundation.BorderStroke(1.dp, MaterialTheme.colorScheme.primary),
                             modifier = Modifier.weight(1f)
                         ) {
-                            Icon(Icons.Default.Restore, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Icon(Icons.Default.Restore, contentDescription = null, modifier = Modifier.size(16.dp))
                             Spacer(modifier = Modifier.width(6.dp))
                             Text("Restore ZIP")
                         }
@@ -303,6 +383,7 @@ fun SettingsScreen(
 private fun LogoSlot(
     title: String,
     path: String?,
+    refreshKey: Int,
     onPick: () -> Unit,
     onClear: () -> Unit,
     modifier: Modifier = Modifier
@@ -312,46 +393,90 @@ private fun LogoSlot(
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(6.dp)
     ) {
-        Text(title, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+        Text(
+            text = title,
+            style = MaterialTheme.typography.labelSmall,
+            fontWeight = FontWeight.SemiBold,
+            color = MaterialTheme.colorScheme.onSurface,
+            textAlign = TextAlign.Center
+        )
         Box(
             modifier = Modifier
-                .size(84.dp)
-                .clip(RoundedCornerShape(12.dp))
+                .size(74.dp)
+                .clip(AppleShapes.Small)
                 .background(MaterialTheme.colorScheme.surfaceVariant),
             contentAlignment = Alignment.Center
         ) {
             if (!path.isNullOrBlank() && File(path).exists()) {
-                AsyncImage(
-                    model = File(path),
-                    contentDescription = title,
-                    contentScale = ContentScale.Fit,
-                    modifier = Modifier.fillMaxSize().padding(6.dp)
-                )
+                key(refreshKey, path) {
+                    AsyncImage(
+                        model = File(path),
+                        contentDescription = title,
+                        contentScale = ContentScale.Fit,
+                        modifier = Modifier.fillMaxSize().padding(6.dp)
+                    )
+                }
             } else {
-                Icon(Icons.Default.Image, contentDescription = null, tint = Color.Gray)
+                Icon(Icons.Default.Image, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         }
-        Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-            FilledTonalButton(
+        Row(horizontalArrangement = Arrangement.spacedBy(2.dp), verticalAlignment = Alignment.CenterVertically) {
+            OutlinedButton(
                 onClick = onPick,
+                shape = AppleShapes.Pill,
                 contentPadding = PaddingValues(horizontal = 10.dp, vertical = 2.dp),
-                modifier = Modifier.height(32.dp)
-            ) { Text("Pilih", fontSize = 11.sp) }
+                modifier = Modifier.height(30.dp)
+            ) {
+                Text("Pilih", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
+            }
             if (!path.isNullOrBlank()) {
-                IconButton(onClick = onClear, modifier = Modifier.size(32.dp)) {
-                    Icon(Icons.Default.Close, contentDescription = "Hapus", modifier = Modifier.size(16.dp))
+                IconButton(onClick = onClear, modifier = Modifier.size(28.dp)) {
+                    Icon(
+                        Icons.Default.Close,
+                        contentDescription = "Hapus",
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.size(14.dp)
+                    )
                 }
             }
         }
     }
 }
 
-private fun copyUriToInternal(context: Context, uri: Uri, filename: String): String? {
+/**
+ * Security & Memory Safety: Decode & re-encode logo sebagai PNG bersih maks 600px
+ * di direktori privat aplikasi agar aman dari file rusak/OOM.
+ */
+private fun saveSanitizedLogo(context: Context, uri: Uri, filename: String): String? {
     return try {
-        val outFile = File(context.filesDir, filename)
-        context.contentResolver.openInputStream(uri)?.use { input ->
-            FileOutputStream(outFile).use { output -> input.copyTo(output) }
+        val rawBytes = context.contentResolver.openInputStream(uri)?.use { it.readBytes() } ?: return null
+        val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        BitmapFactory.decodeByteArray(rawBytes, 0, rawBytes.size, bounds)
+        if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return null
+
+        var sample = 1
+        while (bounds.outWidth / sample > 1200 || bounds.outHeight / sample > 1200) {
+            sample *= 2
         }
+        val bmp = BitmapFactory.decodeByteArray(
+            rawBytes, 0, rawBytes.size,
+            BitmapFactory.Options().apply { inSampleSize = sample }
+        ) ?: return null
+
+        val maxSide = 600
+        val ratio = minOf(maxSide.toFloat() / bmp.width, maxSide.toFloat() / bmp.height, 1f)
+        val scaled = if (ratio < 1f) {
+            Bitmap.createScaledBitmap(bmp, (bmp.width * ratio).toInt().coerceAtLeast(1), (bmp.height * ratio).toInt().coerceAtLeast(1), true)
+        } else {
+            bmp
+        }
+
+        val outFile = File(context.filesDir, filename)
+        FileOutputStream(outFile).use { fos ->
+            scaled.compress(Bitmap.CompressFormat.PNG, 100, fos)
+        }
+        if (scaled !== bmp) scaled.recycle()
+        bmp.recycle()
         outFile.absolutePath
     } catch (_: Exception) {
         null
