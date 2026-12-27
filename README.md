@@ -4,7 +4,7 @@ Starter project Android (Kotlin + Jetpack Compose) offline-first dengan pipeline
 
 ## Cara Setup & Build Pertama
 
-### 1. Buat Keystore (Cukup 1x Seumur Hidup)
+### 1. Buat Keystore
 * **Windows:** Masuk ke folder `keystore-tools/`, jalankan `generate-keystore.bat`.
 * **Linux / Git Bash / Termux:** Jalankan `bash keystore-tools/generate-keystore.sh`.
 * Script akan menghasilkan `release.keystore` dan `KEYSTORE_BASE64.txt`.
