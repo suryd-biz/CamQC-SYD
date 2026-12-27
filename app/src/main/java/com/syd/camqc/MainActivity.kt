@@ -18,6 +18,7 @@ import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
 import com.syd.camqc.data.local.AppDatabase
 import com.syd.camqc.ui.camera.CameraScreen
+import com.syd.camqc.ui.export.ExportHistoryScreen
 import com.syd.camqc.ui.export.ExportReportScreen
 import com.syd.camqc.ui.gallery.GalleryScreen
 import com.syd.camqc.ui.home.GroupListScreen
@@ -77,6 +78,7 @@ class MainActivity : ComponentActivity() {
                                     PrefsManager.setDarkMode(applicationContext, isDarkMode)
                                 },
                                 onOpenSettings = { navController.navigate("settings") },
+                                onOpenExports = { navController.navigate("exports") },
                                 onOpenProject = { projectId ->
                                     navController.navigate("groups/$projectId")
                                 },
@@ -86,6 +88,12 @@ class MainActivity : ComponentActivity() {
 
                         composable("settings") {
                             SettingsScreen(
+                                onBack = { navController.popBackStack() }
+                            )
+                        }
+
+                        composable("exports") {
+                            ExportHistoryScreen(
                                 onBack = { navController.popBackStack() }
                             )
                         }

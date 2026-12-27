@@ -32,6 +32,7 @@ import com.syd.camqc.BuildConfig
 import com.syd.camqc.ui.theme.*
 import com.syd.camqc.utils.BackupManager
 import com.syd.camqc.utils.PrefsManager
+import com.syd.camqc.utils.WatermarkLogoSource
 import com.syd.camqc.utils.WatermarkPosition
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -50,6 +51,10 @@ fun SettingsScreen(
     var showProject by remember { mutableStateOf(PrefsManager.getShowProject(context)) }
     var showGps by remember { mutableStateOf(PrefsManager.getShowGps(context)) }
     var showWmLogo by remember { mutableStateOf(PrefsManager.getShowWatermarkLogo(context)) }
+    var wmLogoSource by remember { mutableStateOf(PrefsManager.getWatermarkLogoSource(context)) }
+    var logoManual by remember { mutableStateOf(PrefsManager.getLogoManualPath(context)) }
+    var wmLogoPos by remember { mutableStateOf(PrefsManager.getWatermarkLogoPosition(context)) }
+    var wmLogoMargin by remember { mutableFloatStateOf(PrefsManager.getWatermarkLogoMarginPct(context)) }
     var wmPos by remember { mutableStateOf(PrefsManager.getWatermarkPosition(context)) }
 
     var logoOwner by remember { mutableStateOf(PrefsManager.getLogoOwnerPath(context)) }
@@ -83,6 +88,22 @@ fun SettingsScreen(
                     logoConsultant = saved
                     logoRefreshKey++
                     Toast.makeText(context, "Logo Konsultan MK disimpan", Toast.LENGTH_SHORT).show()
+                } else {
+                    Toast.makeText(context, "Gagal membaca gambar logo", Toast.LENGTH_SHORT).show()
+                }
+            }
+        }
+    }
+
+    val pickManualLogo = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
+        if (uri != null) {
+            scope.launch {
+                val saved = withContext(Dispatchers.IO) { saveSanitizedLogo(context, uri, "logo_manual.png") }
+                if (saved != null) {
+                    PrefsManager.setLogoManualPath(context, saved)
+                    logoManual = saved
+                    logoRefreshKey++
+                    Toast.makeText(context, "Logo manual foto disimpan", Toast.LENGTH_SHORT).show()
                 } else {
                     Toast.makeText(context, "Gagal membaca gambar logo", Toast.LENGTH_SHORT).show()
                 }
@@ -298,6 +319,87 @@ fun SettingsScreen(
                                 showWmLogo = it
                                 PrefsManager.setShowWatermarkLogo(context, it)
                             }
+                        )
+                    }
+
+                    if (showWmLogo) {
+                        Text("Sumber Logo Foto:", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurface)
+                        Row(
+                            modifier = Modifier.horizontalScroll(rememberScrollState()),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            WatermarkLogoSource.entries.forEach { src ->
+                                FilterChip(
+                                    selected = wmLogoSource == src,
+                                    onClick = {
+                                        wmLogoSource = src
+                                        PrefsManager.setWatermarkLogoSource(context, src)
+                                    },
+                                    label = { Text(src.label, style = MaterialTheme.typography.labelMedium) },
+                                    shape = AppleShapes.Pill,
+                                    colors = appleFilterChipColors()
+                                )
+                            }
+                        }
+
+                        if (wmLogoSource == WatermarkLogoSource.MANUAL) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(12.dp)
+                            ) {
+                                LogoSlot(
+                                    title = "Logo Manual",
+                                    path = logoManual,
+                                    refreshKey = logoRefreshKey,
+                                    onPick = { pickManualLogo.launch("image/*") },
+                                    onClear = {
+                                        PrefsManager.setLogoManualPath(context, null)
+                                        logoManual = null
+                                    },
+                                    modifier = Modifier.width(120.dp)
+                                )
+                                Text(
+                                    "Pilih 1 file gambar logo (PNG/JPG) khusus untuk ditempel pada foto lapangan.",
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.weight(1f)
+                                )
+                            }
+                        }
+
+                        Text("Posisi Logo pada Foto:", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurface)
+                        Row(
+                            modifier = Modifier.horizontalScroll(rememberScrollState()),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            WatermarkPosition.entries.forEach { pos ->
+                                FilterChip(
+                                    selected = wmLogoPos == pos,
+                                    onClick = {
+                                        wmLogoPos = pos
+                                        PrefsManager.setWatermarkLogoPosition(context, pos)
+                                    },
+                                    label = { Text(pos.label, style = MaterialTheme.typography.labelMedium) },
+                                    shape = AppleShapes.Pill,
+                                    colors = appleFilterChipColors()
+                                )
+                            }
+                        }
+
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text("Margin Logo", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurface)
+                            Text("${wmLogoMargin.toInt()}%", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
+                        }
+                        Slider(
+                            value = wmLogoMargin,
+                            onValueChange = { wmLogoMargin = it },
+                            onValueChangeFinished = { PrefsManager.setWatermarkLogoMarginPct(context, wmLogoMargin) },
+                            valueRange = 1f..10f,
+                            steps = 8
                         )
                     }
 

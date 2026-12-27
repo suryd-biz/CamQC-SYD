@@ -82,7 +82,7 @@ object WatermarkProcessor {
 
         drawQcWatermark(context, mutableBitmap, data)
         if (PrefsManager.getShowWatermarkLogo(context)) {
-            drawLogoStripWatermark(context, mutableBitmap)
+            drawLogoWatermark(context, mutableBitmap)
         }
 
         val baseDir = context.getExternalFilesDir(Environment.DIRECTORY_PICTURES) ?: context.filesDir
@@ -110,7 +110,6 @@ object WatermarkProcessor {
             throw IllegalStateException("Verifikasi file hasil gagal")
         }
 
-        // Simpan salinan ke folder publik Pictures/CamQC/<Proyek>/<Kegiatan>/ agar mudah diakses File Manager & PC
         PublicStorageHelper.savePhotoToPublicPictures(
             context = context,
             sourceFile = finalFile,
@@ -123,43 +122,60 @@ object WatermarkProcessor {
     }
 
     /**
-     * Menempelkan strip logo putih bersih di pojok kanan atas foto (seperti CamSYD & standar proyek).
-     * Otomatis menyesuaikan jika 1, 2, atau 3 logo (Owner, Konsultan MK, Kontraktor) diisi di Pengaturan.
+     * Menempelkan logo pada foto sesuai pengaturan:
+     * - Sumber: Sesuai Kop Surat (Owner/MK/Kontraktor) atau Logo Manual
+     * - Posisi: Kiri Atas, Kanan Atas, Kiri Bawah, atau Kanan Bawah
+     * - Margin: Dapat diatur (1% - 12% dari sisi pendek foto)
      */
-    private fun drawLogoStripWatermark(context: Context, bitmap: Bitmap) {
-        val paths = listOfNotNull(
-            PrefsManager.getLogoOwnerPath(context),
-            PrefsManager.getLogoConsultantPath(context),
-            PrefsManager.getLogoContractorPath(context)
-        ).filter { File(it).let { f -> f.exists() && f.length() > 0L } }
+    private fun drawLogoWatermark(context: Context, bitmap: Bitmap) {
+        val source = PrefsManager.getWatermarkLogoSource(context)
+        val paths = when (source) {
+            WatermarkLogoSource.MANUAL -> listOfNotNull(PrefsManager.getLogoManualPath(context))
+            WatermarkLogoSource.KOP_SURAT -> listOfNotNull(
+                PrefsManager.getLogoOwnerPath(context),
+                PrefsManager.getLogoConsultantPath(context),
+                PrefsManager.getLogoContractorPath(context)
+            )
+        }.filter { File(it).let { f -> f.exists() && f.length() > 0L } }
 
         if (paths.isEmpty()) return
 
-        val loadedLogos = paths.mapNotNull { path ->
-            BitmapFactory.decodeFile(path)
-        }
+        val loadedLogos = paths.mapNotNull { path -> BitmapFactory.decodeFile(path) }
         if (loadedLogos.isEmpty()) return
 
         val canvas = Canvas(bitmap)
         val width = bitmap.width.toFloat()
-        val margin = width * 0.025f
-        val targetLogoH = (bitmap.height * 0.055f).coerceIn(36f, 84f)
-        val gap = targetLogoH * 0.25f
-        val padH = targetLogoH * 0.28f
+        val height = bitmap.height.toFloat()
+        val shortSide = minOf(width, height)
+
+        val marginPct = PrefsManager.getWatermarkLogoMarginPct(context) / 100f
+        val margin = shortSide * marginPct
+        val pos = PrefsManager.getWatermarkLogoPosition(context)
+
+        val targetLogoH = (shortSide * 0.068f).coerceIn(36f, 88f)
+        val gap = targetLogoH * 0.24f
+        val padH = targetLogoH * 0.26f
         val padV = targetLogoH * 0.16f
 
+        val maxSingleLogoW = if (loadedLogos.size == 1) width * 0.35f else width * 0.22f
         val scaledWidths = loadedLogos.map { bmp ->
             val ratio = bmp.width.toFloat() / bmp.height.toFloat().coerceAtLeast(1f)
-            (targetLogoH * ratio).coerceAtMost(width * 0.22f)
+            (targetLogoH * ratio).coerceAtMost(maxSingleLogoW)
         }
 
         val totalLogosW = scaledWidths.sum() + gap * (loadedLogos.size - 1)
         val boxW = (totalLogosW + padH * 2).coerceAtMost(width - margin * 2)
         val boxH = targetLogoH + padV * 2
 
-        val right = width - margin
-        val left = right - boxW
-        val top = margin
+        val left = when (pos) {
+            WatermarkPosition.TOP_LEFT, WatermarkPosition.BOTTOM_LEFT -> margin
+            WatermarkPosition.TOP_RIGHT, WatermarkPosition.BOTTOM_RIGHT -> (width - margin - boxW).coerceAtLeast(margin)
+        }
+        val top = when (pos) {
+            WatermarkPosition.TOP_LEFT, WatermarkPosition.TOP_RIGHT -> margin
+            WatermarkPosition.BOTTOM_LEFT, WatermarkPosition.BOTTOM_RIGHT -> (height - margin - boxH).coerceAtLeast(margin)
+        }
+        val right = left + boxW
         val bottom = top + boxH
 
         val bgPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
@@ -183,6 +199,7 @@ object WatermarkProcessor {
         val canvas = Canvas(bitmap)
         val width = bitmap.width.toFloat()
         val height = bitmap.height.toFloat()
+        val shortSide = minOf(width, height)
 
         val showProject = PrefsManager.getShowProject(context)
         val showGps = PrefsManager.getShowGps(context)
@@ -204,7 +221,7 @@ object WatermarkProcessor {
         lines.add("${locPart}Status: ${data.status}")
         lines.add(if (showGps) "$dateStr  |  $gpsStr" else dateStr)
 
-        val baseTextSize = (width * 0.025f).coerceIn(20f, 42f)
+        val baseTextSize = (shortSide * 0.028f).coerceIn(20f, 40f)
         val titlePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             color = Color.WHITE
             textSize = baseTextSize * 1.06f
@@ -221,7 +238,7 @@ object WatermarkProcessor {
         val lineSpacing = baseTextSize * 1.38f
         val paddingH = baseTextSize * 0.9f
         val paddingV = baseTextSize * 0.7f
-        val margin = width * 0.025f
+        val margin = shortSide * 0.025f
 
         var maxLineWidth = 0f
         lines.forEachIndexed { idx, line ->

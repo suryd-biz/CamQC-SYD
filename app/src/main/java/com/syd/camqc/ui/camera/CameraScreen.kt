@@ -1,6 +1,8 @@
 package com.syd.camqc.ui.camera
 
 import android.Manifest
+import android.view.OrientationEventListener
+import android.view.Surface
 import android.content.pm.PackageManager
 import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -124,6 +126,27 @@ fun CameraScreen(
         imageCapture.flashMode = flashMode
     }
 
+    // CRITICAL FIX: Deteksi orientasi fisik HP (Landscape / Portrait) secara real-time
+    // agar saat memotret Landscape, hasil foto benar-benar Landscape (bukan terkunci Portrait)!
+    var isPhysicalLandscape by remember { mutableStateOf(false) }
+    DisposableEffect(context, imageCapture) {
+        val orientationListener = object : OrientationEventListener(context) {
+            override fun onOrientationChanged(orientation: Int) {
+                if (orientation == ORIENTATION_UNKNOWN) return
+                val targetRot = when (orientation) {
+                    in 45..134 -> Surface.ROTATION_270   // Landscape (kanan bawah)
+                    in 135..224 -> Surface.ROTATION_180  // Portrait terbalik
+                    in 225..314 -> Surface.ROTATION_90   // Landscape (kiri bawah)
+                    else -> Surface.ROTATION_0           // Portrait normal
+                }
+                imageCapture.targetRotation = targetRot
+                isPhysicalLandscape = (targetRot == Surface.ROTATION_90 || targetRot == Surface.ROTATION_270)
+            }
+        }
+        orientationListener.enable()
+        onDispose { orientationListener.disable() }
+    }
+
     if (!hasCameraPermission) {
         Box(
             modifier = Modifier
@@ -182,7 +205,7 @@ fun CameraScreen(
                 )
                 val queueBadge = if (pendingQueue > 0) " • Menyimpan $pendingQueue..." else ""
                 Text(
-                    text = "${project?.name ?: ""} • $sessionShotCount foto$queueBadge",
+                    text = "${if (isPhysicalLandscape) "Landscape" else "Portrait"} • $sessionShotCount foto$queueBadge",
                     color = AppleColors.SkyLinkBlue,
                     style = MaterialTheme.typography.labelMedium,
                     maxLines = 1

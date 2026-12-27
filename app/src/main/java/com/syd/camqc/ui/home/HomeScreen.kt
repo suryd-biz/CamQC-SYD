@@ -32,6 +32,7 @@ fun HomeScreen(
     isDarkMode: Boolean,
     onToggleTheme: () -> Unit,
     onOpenSettings: () -> Unit,
+    onOpenExports: () -> Unit,
     onOpenProject: (Long) -> Unit,
     onExitApp: () -> Unit
 ) {
@@ -76,6 +77,13 @@ fun HomeScreen(
                         }
                     },
                     actions = {
+                        IconButton(onClick = onOpenExports) {
+                            Icon(
+                                imageVector = Icons.Default.Description,
+                                contentDescription = "Hasil Export",
+                                tint = MaterialTheme.colorScheme.primary
+                            )
+                        }
                         IconButton(onClick = onToggleTheme) {
                             Icon(
                                 imageVector = if (isDarkMode) Icons.Default.LightMode else Icons.Default.DarkMode,
@@ -180,6 +188,57 @@ fun HomeScreen(
                     verticalArrangement = Arrangement.spacedBy(14.dp)
                 ) {
                     item {
+                        // Pintasan Cepat ke Menu Hasil Export di Dashboard Utama
+                        Surface(
+                            shape = AppleShapes.Card,
+                            color = MaterialTheme.colorScheme.surface,
+                            contentColor = MaterialTheme.colorScheme.onSurface,
+                            border = AppleHairlineBorder(),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clickable { onOpenExports() }
+                        ) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 18.dp, vertical = 14.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Surface(
+                                    shape = AppleShapes.Small,
+                                    color = MaterialTheme.colorScheme.primaryContainer,
+                                    modifier = Modifier.size(40.dp)
+                                ) {
+                                    Box(contentAlignment = Alignment.Center) {
+                                        Icon(
+                                            imageVector = Icons.Default.FolderCopy,
+                                            contentDescription = null,
+                                            tint = MaterialTheme.colorScheme.primary,
+                                            modifier = Modifier.size(20.dp)
+                                        )
+                                    }
+                                }
+                                Spacer(modifier = Modifier.width(14.dp))
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = "Hasil Export (PDF & Excel)",
+                                        style = MaterialTheme.typography.titleMedium,
+                                        color = MaterialTheme.colorScheme.onSurface
+                                    )
+                                    Text(
+                                        text = "Cari, buka, dan bagikan laporan dengan cepat",
+                                        style = MaterialTheme.typography.labelMedium,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
+                                Icon(
+                                    imageVector = Icons.Default.ChevronRight,
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                        }
+                        Spacer(modifier = Modifier.height(14.dp))
                         Text(
                             text = "Proyek Aktif",
                             style = MaterialTheme.typography.headlineMedium,
